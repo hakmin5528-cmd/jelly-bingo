@@ -8,7 +8,16 @@ Node.js + Socket.IO 기반 온라인 5×5 빙고 게임.
 - **주제 모드**: 방장이 주제(예: 영화)를 정하면 각자 단어 25개 작성. 띄어쓰기·대소문자는 무시하고 같은 답으로 인정
 - 한 차례 30초, 시간 초과 시 자동 호출
 
-## 실행
+## 웹에 배포 (Render)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/hakmin5528-cmd/jelly-bingo)
+
+버튼을 누르고 GitHub로 로그인 → **Apply** 하면 `render.yaml` 설정대로 배포됩니다.
+이후 `main` 브랜치에 푸시할 때마다 자동으로 재배포됩니다.
+
+> 무료 플랜은 15분간 접속이 없으면 잠들고, 다음 접속 시 깨어나는 데 30초~1분 정도 걸립니다.
+
+## 로컬 실행
 
 ```bash
 npm install
