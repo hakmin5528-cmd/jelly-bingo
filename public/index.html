@@ -63,6 +63,13 @@
           <input id="topicInput" maxlength="20" placeholder="주제 입력 (예: 영화)" />
           <button id="topicBtn">주제 설정</button>
         </div>
+        <div id="rangeRow" class="row topic-row range-row">
+          <span class="range-label">숫자 범위</span>
+          <input id="rangeMin" type="number" inputmode="numeric" min="1" max="999" />
+          <span>~</span>
+          <input id="rangeMax" type="number" inputmode="numeric" min="1" max="999" />
+          <button id="rangeBtn">범위 저장</button>
+        </div>
         <div class="row topic-row">
           <input id="pwSettingInput" maxlength="20" placeholder="🔓 비밀번호 없음" autocomplete="off" />
           <button id="pwSettingBtn">비밀번호 저장</button>
@@ -77,9 +84,13 @@
           <!-- 게임 보드 -->
           <div id="board" class="board"></div>
 
-          <!-- 주제 모드 단어 입력 -->
+          <!-- 보드 작성 (숫자·주제 공통) -->
           <div id="wordEditor" class="hidden">
             <div id="wordGrid" class="board editor"></div>
+            <div class="controls">
+              <button id="randomFillBtn">🎲 빈 칸 랜덤 채우기</button>
+              <button id="clearFillBtn" class="ghost">모두 지우기</button>
+            </div>
             <details class="bulk">
               <summary>한 번에 입력하기</summary>
               <textarea id="bulkInput" rows="5" placeholder="줄바꿈 또는 쉼표(,)로 구분해서 25개 입력&#10;예) 괴물, 살인의 추억, 기생충, ..."></textarea>
@@ -92,11 +103,9 @@
 
           <div id="lobbyControls" class="controls">
             <button id="shuffleBtn">보드 섞기</button>
-            <button id="editBtn">직접 배치</button>
-            <button id="editWordsBtn">단어 수정</button>
+            <button id="editWordsBtn">보드 수정</button>
             <button id="startBtn" class="primary">게임 시작</button>
           </div>
-          <div id="editHint" class="hint hidden">칸을 1번부터 25번까지 순서대로 클릭하세요. <button id="cancelEditBtn" class="ghost small">취소</button></div>
           <div id="endControls" class="controls hidden">
             <button id="lobbyBtn" class="primary">다시 하기 (대기실로)</button>
           </div>
@@ -118,7 +127,10 @@
     </section>
   </main>
   <!-- 빠른 반응 스티커 (방 안에서만 표시) -->
+  <!-- 받은 이모티콘: 하단 스티커 줄 바로 위 왼쪽에 작게 쌓임 (보드를 가리지 않게) -->
+  <div id="stickerFeed" class="sticker-feed"></div>
   <nav id="reactBar" class="react-bar hidden" aria-label="빠른 반응">
+    <div id="reactCooldown" class="react-cooldown hidden"></div>
     <button data-react="um" title="엄...."><img src="stickers/um.webp" alt="엄...." /></button>
     <button data-react="gg" title="쥐쥐이야"><img src="stickers/gg.webp" alt="쥐쥐이야" /></button>
     <button data-react="what" title="예에?"><img src="stickers/what.webp" alt="예에?" /></button>

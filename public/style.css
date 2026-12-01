@@ -371,3 +371,60 @@ body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 �
   100% { opacity: 0; transform: translate(-50%, -70%) rotate(var(--tilt)) scale(.85); }
 }
 @keyframes stickerFade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- 숫자 범위 설정 ---------- */
+.range-row { align-items: center; flex-wrap: wrap; }
+.range-row input { width: 76px; flex: 0 0 76px; text-align: center; }
+.range-label { color: var(--muted); font-size: .9rem; }
+
+/* ---------- 빙고 선언: 다 채워진 줄이 반짝이며 터치를 기다림 ---------- */
+.cell.claimable {
+  background: #ffe07a; color: var(--text);
+  box-shadow: 0 0 0 3px #ff9f1c inset, 0 0 14px rgba(255,159,28,.55);
+  animation: claimPulse 1s ease-in-out infinite;
+}
+@keyframes claimPulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); box-shadow: 0 0 0 3px #ff9f1c inset, 0 0 22px rgba(255,159,28,.8); }
+}
+.fx-banner.claim { border-color: #ff9f1c; top: 30%; }
+
+/* ---------- 이모티콘: 작게, 왼쪽 아래에 쌓임 ---------- */
+.fx-sticker { display: none; }
+.sticker-feed {
+  position: fixed; left: max(10px, calc(50% - 220px)); bottom: calc(100px + env(safe-area-inset-bottom));
+  z-index: 45; display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+}
+.feed-item {
+  display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.95);
+  border-radius: 14px; padding: 4px 10px 4px 4px; box-shadow: 0 4px 14px rgba(0,0,0,.15);
+  animation: feedIn .35s cubic-bezier(.3,1.5,.5,1), feedOut .4s ease 3.1s forwards;
+}
+.feed-item img { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; display: block; }
+.feed-item span { font-size: .85rem; color: var(--text); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-item.still { animation: feedOut .4s ease 3.1s forwards; }
+@keyframes feedIn { from { opacity: 0; transform: translateX(-30px) scale(.7); } to { opacity: 1; transform: none; } }
+@keyframes feedOut { to { opacity: 0; transform: translateY(-8px); } }
+
+/* 쿨다운 표시 */
+.react-bar { position: fixed; }
+.react-cooldown {
+  position: absolute; left: 50%; top: -30px; transform: translateX(-50%);
+  background: var(--text); color: #fff; font-size: .8rem; padding: 4px 12px; border-radius: 999px; white-space: nowrap;
+}
+.react-bar.cooldown button { opacity: .35; filter: grayscale(.6); }
+
+/* 빙고 안내 말풍선은 줄을 가리지 않도록 화면 아래쪽에 */
+.fx-banner.claim { top: auto; bottom: calc(150px + env(safe-area-inset-bottom)); font-size: 1.1rem; }
+
+/* 이모티콘: 스티커 줄 바로 위에 가로로 작게 (보드 가림 최소화) */
+.sticker-feed {
+  left: 50%; transform: translateX(-50%); width: 100%; max-width: 460px; padding: 0 10px;
+  bottom: calc(92px + env(safe-area-inset-bottom)); flex-direction: row; gap: 6px; align-items: flex-end;
+}
+.feed-item { padding: 3px 8px 3px 3px; border-radius: 12px; gap: 5px; }
+.feed-item img { width: 38px; height: 38px; border-radius: 8px; }
+.feed-item span { font-size: .78rem; max-width: 64px; }
+@keyframes feedIn { from { opacity: 0; transform: translateY(16px) scale(.7); } to { opacity: 1; transform: none; } }
+/* 쿨다운 안내는 흐려진 스티커 줄 한가운데에 */
+.react-cooldown { top: 50%; transform: translate(-50%, -50%); z-index: 2; pointer-events: none; }

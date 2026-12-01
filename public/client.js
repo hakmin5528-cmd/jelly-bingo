@@ -256,8 +256,6 @@ $('copyBtn').onclick = () => {
 $('shuffleBtn').onclick = () => socket.emit('shuffleBoard');
 $('startBtn').onclick = () => socket.emit('startGame');
 $('lobbyBtn').onclick = () => socket.emit('backToLobby');
-$('editBtn').onclick = () => { editing = Array(25).fill(null); render(); };
-$('cancelEditBtn').onclick = () => { editing = null; render(); };
 $('editWordsBtn').onclick = () => { wordEditing = true; wordGridBuilt = false; render(); };
 $('chatForm').onsubmit = (e) => {
   e.preventDefault();
@@ -278,18 +276,25 @@ $('pwSettingBtn').onclick = () => {
   toast(pw ? '비밀번호를 저장했습니다.' : '비밀번호를 해제했습니다.');
 };
 $('pwSettingInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('pwSettingBtn').click());
+$('rangeBtn').onclick = () => {
+  const range = { min: $('rangeMin').value, max: $('rangeMax').value };
+  socket.emit('setSettings', { range }, (res) => res?.ok && toast(`숫자 범위를 ${range.min} ~ ${range.max}로 정했습니다.`));
+};
 
-// 단어 입력
+// 보드 작성 (숫자·주제 공통)
+const isNumberMode = () => state?.mode === 'number';
 function wordInputs() {
   return [...$('wordGrid').querySelectorAll('input')];
 }
 function buildWordGrid(words) {
   const grid = $('wordGrid');
   grid.innerHTML = '';
+  const num = isNumberMode();
   for (let i = 0; i < 25; i++) {
     const inp = document.createElement('input');
-    inp.maxLength = 20;
-    inp.placeholder = String(i + 1);
+    inp.maxLength = num ? 3 : 20;
+    if (num) inp.inputMode = 'numeric';
+    inp.placeholder = num ? '?' : String(i + 1);
     inp.value = words?.[i] ?? '';
     inp.addEventListener('input', markDuplicates);
     inp.addEventListener('keydown', (e) => {
@@ -304,10 +309,31 @@ function markDuplicates() {
   const inputs = wordInputs();
   const count = new Map();
   inputs.forEach((i) => { const k = norm(i.value); if (k) count.set(k, (count.get(k) || 0) + 1); });
-  inputs.forEach((i) => i.classList.toggle('dup', count.get(norm(i.value)) > 1));
+  const r = state?.range;
+  inputs.forEach((i) => {
+    const v = i.value.trim();
+    // 숫자 모드: 범위 밖이거나 숫자가 아니면 빨간 표시
+    const bad = isNumberMode() && v !== '' && (!/^\d+$/.test(v) || +v < r.min || +v > r.max);
+    i.classList.toggle('dup', count.get(norm(v)) > 1 || bad);
+  });
 }
+// 빈 칸 랜덤 채우기: 숫자는 범위 안에서 안 쓴 숫자, 주제 모드는 숨김
+$('randomFillBtn').onclick = () => {
+  const r = state.range;
+  const inputs = wordInputs();
+  const used = new Set(inputs.map((i) => i.value.trim()).filter(Boolean).map(Number));
+  const pool = [];
+  for (let n = r.min; n <= r.max; n++) if (!used.has(n)) pool.push(n);
+  for (const inp of inputs) {
+    if (inp.value.trim() || !pool.length) continue;
+    inp.value = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+  }
+  markDuplicates();
+};
+$('clearFillBtn').onclick = () => { wordInputs().forEach((i) => { i.value = ''; }); markDuplicates(); };
 $('bulkBtn').onclick = () => {
-  const items = $('bulkInput').value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+  // 숫자 모드는 띄어쓰기로도 구분, 주제 모드는 줄바꿈·쉼표만 (단어 안의 띄어쓰기 유지)
+  const items = $('bulkInput').value.split(isNumberMode() ? /[\s,]+/ : /[\n,]/).map((s) => s.trim()).filter(Boolean);
   const inputs = wordInputs();
   inputs.forEach((inp, i) => { if (items[i] !== undefined) inp.value = items[i]; });
   markDuplicates();
@@ -324,11 +350,14 @@ $('submitWordsBtn').onclick = () => {
   });
 };
 
+let editorKey = '';
 socket.on('state', (s) => {
   if (s.state !== 'lobby') { editing = null; wordEditing = false; }
-  // 주제 모드인데 보드가 비어 있으면 작성 화면 열기
-  if (s.state === 'lobby' && s.mode === 'word' && !s.me.board) wordEditing = true;
-  if (s.mode !== 'word') wordEditing = false;
+  // 보드가 비어 있으면(아직 준비 전) 작성 화면 열기 — 숫자·주제 공통
+  if (s.state === 'lobby' && !s.me.board) wordEditing = true;
+  // 모드나 숫자 범위가 바뀌면 작성 칸을 새로 만듦
+  const key = `${s.mode}:${s.range.min}-${s.range.max}`;
+  if (key !== editorKey) { editorKey = key; wordGridBuilt = false; }
   if (!wordEditing) wordGridBuilt = false;
   turnDeadline = s.turnMsLeft != null ? Date.now() + s.turnMsLeft : null;
   offline = false;
@@ -478,7 +507,8 @@ function diffForFx(s) {
   const marked = new Set((s.me?.marked || []).flatMap((m, i) => (m ? [i] : [])));
   const lines = new Set((s.me?.completed || []).map((l) => l.join(',')));
   const ranks = new Map(s.players.map((p) => [p.id, p.rank]));
-  fxPrev = { code: s.code, state: s.state, marked, lines, ranks };
+  const claimable = new Set((s.me?.claimable || []).map((l) => l.join(',')));
+  fxPrev = { code: s.code, state: s.state, marked, lines, ranks, claimable };
 
   const res = { newMarked: new Set(), newLines: [] };
   // 첫 화면·다른 방·게임 시작 직후·대기실 복귀 때는 연출 없음
@@ -486,6 +516,9 @@ function diffForFx(s) {
 
   for (const i of marked) if (!prev.marked.has(i)) res.newMarked.add(i);
   res.newLines = (s.me?.completed || []).filter((l) => !prev.lines.has(l.join(',')));
+  // 새로 터치 가능한 줄이 생기면 알려줌
+  // (안내는 상단 상태 표시줄과 반짝이는 칸으로 — 말풍선은 줄을 가려서 사용 안 함)
+  if ([...claimable].some((k) => !prev.claimable?.has(k))) buzz(20);
 
   // 순위가 새로 정해진 사람
   for (const p of s.players) {
@@ -509,32 +542,52 @@ function diffForFx(s) {
 }
 
 // ---------- 빠른 반응 스티커 ----------
+// 30초에 한 번: 서버가 남은 시간을 알려주고, 스티커 줄 위에 카운트다운 표시
 let reactCooldownUntil = 0;
+let reactTimer = null;
+function startReactCooldown(ms) {
+  reactCooldownUntil = Date.now() + ms;
+  const bar = $('reactBar');
+  const cd = $('reactCooldown');
+  clearInterval(reactTimer);
+  const tick = () => {
+    const left = Math.ceil((reactCooldownUntil - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(reactTimer);
+      bar.classList.remove('cooldown');
+      cd.classList.add('hidden');
+      return;
+    }
+    bar.classList.add('cooldown');
+    cd.classList.remove('hidden');
+    cd.textContent = `${left}초 후 다시 보낼 수 있어요`;
+  };
+  tick();
+  reactTimer = setInterval(tick, 250);
+}
 document.querySelectorAll('#reactBar button').forEach((btn) => {
   btn.onclick = () => {
     if (Date.now() < reactCooldownUntil) return;
-    reactCooldownUntil = Date.now() + 1000;
-    socket.emit('react', btn.dataset.react);
-    $('reactBar').classList.add('cooldown');
-    setTimeout(() => $('reactBar').classList.remove('cooldown'), 1000);
+    socket.emit('react', btn.dataset.react, (res) => {
+      if (res?.waitMs) startReactCooldown(res.waitMs);
+    });
   };
 });
 
+// 받은 이모티콘: 화면 왼쪽 아래에 작게 쌓였다가 사라짐 (보드를 가리지 않도록)
 socket.on('reaction', ({ id, from, name }) => {
-  const box = document.createElement('div');
-  box.className = 'fx-sticker' + (noFx() ? ' still' : '');
-  // 여러 개가 겹치지 않게 위치를 조금씩 흩뿌림
-  box.style.left = 18 + Math.random() * 64 + '%';
-  box.style.top = 22 + Math.random() * 40 + '%';
-  box.style.setProperty('--tilt', (Math.random() * 16 - 8) + 'deg');
+  const feed = $('stickerFeed');
+  const item = document.createElement('div');
+  item.className = 'feed-item' + (noFx() ? ' still' : '');
   const img = document.createElement('img');
   img.src = `stickers/${id}.webp`;
   img.alt = '';
-  const tag = document.createElement('div');
-  tag.className = 'fx-sticker-name';
+  const tag = document.createElement('span');
   tag.textContent = from === socket.id ? '나' : name;
-  box.append(img, tag);
-  addFx(box, 2400);
+  item.append(img, tag);
+  feed.appendChild(item);
+  while (feed.children.length > 3) feed.firstChild.remove(); // 최대 3개까지만
+  setTimeout(() => item.remove(), 3500);
 });
 
 // ---------- 렌더링 ----------
@@ -561,17 +614,21 @@ function render() {
   $('settings').classList.toggle('hidden', !inLobby || !isHost);
   document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
   $('topicRow').classList.toggle('hidden', !wordMode);
+  $('rangeRow').classList.toggle('hidden', wordMode);
   if (document.activeElement !== $('topicInput')) $('topicInput').value = state.topic;
-
-  const banner = $('topicBanner');
-  banner.classList.toggle('hidden', !wordMode);
-  banner.innerHTML = '';
-  if (wordMode) {
-    banner.append('주제: ');
-    const b = document.createElement('strong');
-    b.textContent = state.topic || '(방장이 정하는 중)';
-    banner.append(b);
+  if (![$('rangeMin'), $('rangeMax')].includes(document.activeElement)) {
+    $('rangeMin').value = state.range.min;
+    $('rangeMax').value = state.range.max;
   }
+
+  // 주제 / 숫자 범위 안내 (모두에게 표시)
+  const banner = $('topicBanner');
+  banner.classList.remove('hidden');
+  banner.innerHTML = '';
+  banner.append(wordMode ? '주제: ' : '숫자 범위: ');
+  const b = document.createElement('strong');
+  b.textContent = wordMode ? state.topic || '(방장이 정하는 중)' : `${state.range.min} ~ ${state.range.max}`;
+  banner.append(b);
 
   // 상태 메시지
   const status = $('status');
@@ -582,17 +639,24 @@ function render() {
     status.textContent = '⚠️ 연결이 끊겼습니다. 다시 연결하는 중...';
   } else if (inLobby) {
     const readyCnt = state.players.filter((p) => p.ready).length;
-    if (wordMode && wordEditing) status.textContent = '주제에 맞는 단어 25개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)';
-    else if (isHost) status.textContent = wordMode
-      ? `작성 완료 ${readyCnt}/${state.players.length}명 — 모두 완료하면 시작할 수 있습니다.`
-      : `참가자를 기다리는 중 (${state.players.length}명) — 2명 이상이면 시작할 수 있습니다.`;
-    else status.textContent = wordMode ? `작성 완료! 다른 플레이어를 기다리는 중 (${readyCnt}/${state.players.length})` : '방장이 게임을 시작하기를 기다리는 중...';
+    if (wordEditing) {
+      status.textContent = wordMode
+        ? '주제에 맞는 단어 25개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)'
+        : `${state.range.min}~${state.range.max} 사이 숫자 25개를 정하고 「작성 완료」를 누르세요.`;
+    } else if (isHost) {
+      status.textContent = state.players.length < 2
+        ? '참가자를 기다리는 중 — 2명 이상이면 시작할 수 있습니다.'
+        : `준비 완료 ${readyCnt}/${state.players.length}명 — 모두 준비하면 시작할 수 있습니다.`;
+    } else {
+      status.textContent = `준비 완료! 다른 플레이어를 기다리는 중 (${readyCnt}/${state.players.length})`;
+    }
   } else if (state.state === 'playing') {
     const turnP = state.players.find((p) => p.id === state.turnPlayerId);
     const what = wordMode ? '단어' : '숫자';
     const update = () => {
       const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
       if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
+      else if (state.me.claimable.length) status.textContent = `✨ 반짝이는 줄을 터치해서 빙고하세요!${myTurn ? ` (내 차례 ${left}초)` : ''}`;
       else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
     };
     update();
@@ -602,17 +666,22 @@ function render() {
     status.textContent = '🏁 게임 종료 — ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
   }
 
-  // 단어 작성 화면
-  const showWordEditor = inLobby && wordMode && wordEditing;
+  // 보드 작성 화면 (숫자·주제 공통)
+  const showWordEditor = inLobby && wordEditing;
   $('wordEditor').classList.toggle('hidden', !showWordEditor);
+  $('randomFillBtn').classList.toggle('hidden', wordMode);
+  $('bulkInput').placeholder = wordMode
+    ? '줄바꿈 또는 쉼표(,)로 구분해서 25개 입력\n예) 괴물, 살인의 추억, 기생충, ...'
+    : '쉼표(,)나 띄어쓰기로 구분해서 숫자 25개 입력\n예) 3, 17, 42, 8, ...';
   if (showWordEditor && !wordGridBuilt) buildWordGrid(state.me.board);
 
   // 보드
   const board = $('board');
-  board.classList.toggle('hidden', showWordEditor || (!editing && !state.me.board));
+  board.classList.toggle('hidden', showWordEditor || !state.me.board);
   board.classList.toggle('words', wordMode);
   board.innerHTML = '';
   const bingoCells = new Set((state.me?.completed || []).flat());
+  const claimCells = new Set((state.me?.claimable || []).flat());
   const fx = pendingFx || { newMarked: new Set(), newLines: [] };
   pendingFx = null;
   // 새로 완성된 줄: 칸별로 순서대로 점프
@@ -620,17 +689,11 @@ function render() {
   fx.newLines.forEach((line) => line.forEach((idx, k) => {
     if (!waveDelay.has(idx)) waveDelay.set(idx, 0.25 + k * 0.07);
   }));
-  const cells = editing || state.me.board || [];
+  const cells = state.me.board || [];
   cells.forEach((value, idx) => {
     const el = document.createElement('div');
     el.className = 'cell';
-    if (editing) {
-      el.textContent = value ?? '';
-      if (value == null) {
-        el.classList.add('clickable', 'empty');
-        el.onclick = () => placeNumber(idx);
-      }
-    } else {
+    {
       el.textContent = value;
       const marked = state.me.marked[idx];
       if (bingoCells.has(idx)) el.classList.add('bingo');
@@ -643,7 +706,11 @@ function render() {
           el.classList.add('pop');
         }
       }
-      if (myTurn && !marked && !offline) {
+      if (claimCells.has(idx) && !offline) {
+        // 다 채워진 줄: 터치하면 빙고 선언
+        el.classList.add('clickable', 'claimable');
+        el.onclick = () => socket.emit('claim', idx);
+      } else if (myTurn && !marked && !offline) {
         el.classList.add('clickable');
         el.onclick = () => socket.emit('call', value);
       }
@@ -652,13 +719,10 @@ function render() {
   });
 
   // 컨트롤
-  $('lobbyControls').classList.toggle('hidden', !inLobby || !!editing || showWordEditor);
-  $('editBtn').classList.toggle('hidden', wordMode);
-  $('editWordsBtn').classList.toggle('hidden', !wordMode);
-  $('shuffleBtn').classList.toggle('hidden', wordMode && !state.me.board);
-  $('editHint').classList.toggle('hidden', !editing);
+  $('lobbyControls').classList.toggle('hidden', !inLobby || showWordEditor);
+  $('shuffleBtn').classList.toggle('hidden', !state.me.board);
   $('startBtn').classList.toggle('hidden', !isHost);
-  $('startBtn').disabled = state.players.length < 2 || (wordMode && (!state.topic || state.players.some((p) => !p.ready)));
+  $('startBtn').disabled = state.players.length < 2 || state.players.some((p) => !p.ready) || (wordMode && !state.topic);
   $('endControls').classList.toggle('hidden', state.state !== 'ended' || !isHost);
 
   // 플레이어 목록
@@ -679,8 +743,8 @@ function render() {
       html += '<span class="badge off">연결 끊김</span> ';
     }
     if (p.id === state.hostId) html += '<span class="badge host">방장</span> ';
-    if (inLobby && wordMode) {
-      html += p.ready ? '<span class="badge win">완료</span>' : '<span class="badge">작성 중</span>';
+    if (inLobby) {
+      html += p.ready ? '<span class="badge win">준비 완료</span>' : '<span class="badge">작성 중</span>';
     } else if (!inLobby) {
       html += p.rank
         ? `<span class="badge win">${p.rank}등</span>`
@@ -709,16 +773,6 @@ function render() {
     log.appendChild(d);
   }
   log.scrollTop = log.scrollHeight;
-}
-
-function placeNumber(idx) {
-  const next = editing.filter((n) => n != null).length + 1;
-  editing[idx] = next;
-  if (next === 25) {
-    socket.emit('setBoard', editing);
-    editing = null;
-  }
-  render();
 }
 
 let toastTimer;

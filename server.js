@@ -13,7 +13,9 @@ const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리�
 const MAX_LOG = 50;
 const MAX_PASSWORD_LEN = 20;
 const REACTIONS = ['um', 'gg', 'what', 'out', 'honey']; // public/stickers/<id>.webp
-const REACTION_COOLDOWN_MS = 1000; // 한 사람이 보낼 수 있는 간격
+const REACTION_COOLDOWN_MS = 30000; // 한 사람이 이모티콘을 보낼 수 있는 간격 (30초)
+const DEFAULT_RANGE = { min: 1, max: 50 }; // 숫자 모드 기본 범위
+const MAX_NUMBER = 999;
 
 const app = express();
 const server = http.createServer(app);
@@ -36,13 +38,13 @@ function makeCode() {
   return code;
 }
 
-function randomBoard() {
-  const nums = Array.from({ length: 25 }, (_, i) => i + 1);
-  for (let i = nums.length - 1; i > 0; i--) {
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [nums[i], nums[j]] = [nums[j], nums[i]];
+    [a[i], a[j]] = [a[j], a[i]];
   }
-  return nums;
+  return a;
 }
 
 /**
@@ -66,9 +68,10 @@ function calledSet(room) {
   return new Set(room.called.map(norm));
 }
 
-function completedLines(board, set) {
+/** 칸이 모두 체크된 줄의 번호 목록 (선언 여부와 무관) */
+function completedLineIdx(board, set) {
   if (!board) return [];
-  return LINES.filter((line) => line.every((idx) => set.has(norm(board[idx]))));
+  return LINES.flatMap((line, i) => (line.every((idx) => set.has(norm(board[idx]))) ? [i] : []));
 }
 
 function cleanName(name) {
@@ -87,7 +90,8 @@ function newPlayer(room, id, name) {
     connected: true,
     dropTimer: null,
     name: cleanName(name),
-    board: room.mode === 'number' ? randomBoard() : null,
+    board: null, // 직접 작성해서 제출해야 준비 완료
+    claimed: new Set(), // 터치해서 선언한 빙고 줄 번호
     finished: false,
     rank: null,
   };
@@ -111,6 +115,7 @@ function publicState(room, forId) {
     state: room.state,
     mode: room.mode,
     topic: room.topic,
+    range: room.range,
     called: room.called,
     turnPlayerId: room.state === 'playing' && current ? current.id : null,
     // 클라이언트 시계와 무관하도록 남은 시간(ms)으로 전달
@@ -122,7 +127,7 @@ function publicState(room, forId) {
       name: p.name,
       connected: p.connected,
       ready: !!p.board,
-      lines: completedLines(p.board, set).length,
+      lines: p.claimed.size, // 선언한 줄 수만 공개
       finished: p.finished,
       rank: p.rank,
     })),
@@ -131,7 +136,10 @@ function publicState(room, forId) {
           id: me.id,
           board: me.board,
           marked: me.board ? me.board.map((v) => set.has(norm(v))) : [],
-          completed: completedLines(me.board, set),
+          // 선언 완료한 줄
+          completed: [...me.claimed].map((i) => LINES[i]),
+          // 다 채워졌지만 아직 터치하지 않은 줄 (터치하면 빙고)
+          claimable: me.finished ? [] : completedLineIdx(me.board, set).filter((i) => !me.claimed.has(i)).map((i) => LINES[i]),
         }
       : null,
     log: room.log.slice(-30),
@@ -193,13 +201,10 @@ function clearTurnTimer(room) {
   room.turnEndsAt = null;
 }
 
-/** 현재 차례 플레이어가 부를 수 있는 값 목록 */
+/** 플레이어가 부를 수 있는 값: 자기 보드에서 아직 불리지 않은 것 (숫자·주제 모드 공통) */
 function callableValues(room, player) {
   const set = calledSet(room);
-  if (room.mode === 'number') {
-    return Array.from({ length: 25 }, (_, i) => i + 1).filter((n) => !set.has(norm(n)));
-  }
-  return player.board.filter((w) => !set.has(norm(w)));
+  return (player.board || []).filter((v) => !set.has(norm(v)));
 }
 
 function startTurnTimer(room) {
@@ -210,66 +215,72 @@ function startTurnTimer(room) {
     const current = room.players[room.turnIndex];
     if (room.state !== 'playing' || !current) return;
     const options = callableValues(room, current);
-    if (!options.length) return;
+    if (!options.length) { nextTurn(room); broadcast(room); return; }
     const value = options[Math.floor(Math.random() * options.length)];
     addLog(room, `⏰ ${current.name}님 시간 초과 — 자동 호출`);
     doCall(room, value);
   }, TURN_SECONDS * 1000);
 }
 
+/** fromIndex 다음 사람 중 아직 끝나지 않았고 부를 값이 남은 사람에게 차례. 없으면 false */
 function advanceTurn(room, fromIndex) {
   const n = room.players.length;
   for (let step = 1; step <= n; step++) {
     const idx = (fromIndex + step) % n;
-    if (!room.players[idx].finished) {
+    const p = room.players[idx];
+    if (!p.finished && callableValues(room, p).length) {
       room.turnIndex = idx;
-      return;
+      return true;
     }
   }
+  return false;
+}
+
+/** 다음 차례로 넘기고 타이머 시작. 부를 수 있는 사람이 없으면 게임 종료 */
+function nextTurn(room, fromIndex = room.turnIndex) {
+  if (advanceTurn(room, fromIndex)) startTurnTimer(room);
+  else endGame(room);
 }
 
 function endGame(room) {
   clearTurnTimer(room);
   room.state = 'ended';
-  const last = activePlayers(room);
-  const nextRank = room.players.filter((p) => p.finished).length + 1;
-  for (const p of last) {
+  // 남은 사람: 선언한 줄이 많은 순으로 이어서 순위 (공동 순위 없음)
+  const rest = activePlayers(room).sort((a, b) => b.claimed.size - a.claimed.size);
+  let rank = room.players.filter((p) => p.finished).length;
+  for (const p of rest) {
     p.finished = true;
-    p.rank = nextRank;
+    p.rank = ++rank;
   }
-  if (last.length === 1) addLog(room, `🏁 게임 종료! 마지막까지 남은 플레이어: ${last[0].name}`);
+  if (rest.length === 1) addLog(room, `🏁 게임 종료! 마지막까지 남은 플레이어: ${rest[0].name}`);
   else addLog(room, '🏁 게임 종료!');
-}
-
-/** 승리자 판정 및 게임 종료 여부 확인. 게임이 끝나면 true 반환 */
-function checkWinners(room) {
-  const set = calledSet(room);
-  const newWinners = activePlayers(room).filter((p) => completedLines(p.board, set).length >= LINES_TO_WIN);
-  if (newWinners.length) {
-    // 같은 호출에서 동시에 빙고한 플레이어는 같은 순위
-    const rank = room.players.filter((p) => p.finished).length + 1;
-    for (const p of newWinners) {
-      p.finished = true;
-      p.rank = rank;
-    }
-    addLog(room, `🎉 ${newWinners.map((p) => p.name).join(', ')} — ${rank}등 빙고!`);
-  }
-  if (activePlayers(room).length <= 1) {
-    endGame(room);
-    return true;
-  }
-  return false;
 }
 
 function doCall(room, value) {
   const caller = room.players[room.turnIndex];
   room.called.push(value);
   addLog(room, `${caller.name}: ${value}`);
-  if (!checkWinners(room)) {
-    advanceTurn(room, room.turnIndex);
-    startTurnTimer(room);
-  }
+  // 빙고는 자동 판정하지 않음: 각자 줄을 터치해서 선언해야 함
+  nextTurn(room);
   broadcast(room);
+}
+
+/** 빙고 선언: 터치한 칸이 포함된, 다 채워진 줄을 선언. 서버에 도착한 순서대로 순위 결정 */
+function claimLines(room, p, cellIdx) {
+  if (room.state !== 'playing' || p.finished || !p.board) return false;
+  const set = calledSet(room);
+  const lines = completedLineIdx(p.board, set).filter((i) => !p.claimed.has(i) && LINES[i].includes(cellIdx));
+  if (!lines.length) return false;
+  for (const i of lines) p.claimed.add(i);
+  addLog(room, `✨ ${p.name}님 ${p.claimed.size}줄 빙고!`);
+  if (p.claimed.size >= LINES_TO_WIN) {
+    p.rank = room.players.filter((x) => x.finished).length + 1;
+    p.finished = true;
+    addLog(room, `🎉 ${p.name}님 ${p.rank}등!`);
+    if (activePlayers(room).length <= 1) endGame(room);
+    else if (room.players[room.turnIndex] === p) nextTurn(room);
+  }
+  return true;
 }
 
 function removePlayer(room, socketId) {
@@ -296,8 +307,7 @@ function removePlayer(room, socketId) {
     if (activePlayers(room).length <= 1) {
       endGame(room);
     } else if (wasTurn) {
-      advanceTurn(room, (room.turnIndex - 1 + room.players.length) % room.players.length);
-      startTurnTimer(room);
+      nextTurn(room, (room.turnIndex - 1 + room.players.length) % room.players.length);
     }
   }
   broadcast(room);
@@ -316,6 +326,27 @@ function validateWords(words) {
     seen.set(k, w);
   }
   return { words: cleaned };
+}
+
+/** 숫자 보드 검증: 범위 안의 서로 다른 정수 25개 */
+function validateNumbers(nums, range) {
+  if (!Array.isArray(nums) || nums.length !== 25) return { error: '25칸을 모두 채워야 합니다.' };
+  if (nums.some((v) => String(v ?? '').trim() === '')) return { error: '빈 칸이 있습니다.' };
+  const list = nums.map((v) => Number(String(v).trim()));
+  if (list.some((n) => !Number.isInteger(n) || n < range.min || n > range.max)) {
+    return { error: `${range.min}~${range.max} 사이의 정수만 쓸 수 있습니다.` };
+  }
+  if (new Set(list).size !== 25) return { error: '같은 숫자를 두 번 쓸 수 없습니다.' };
+  return { nums: list };
+}
+
+function cleanRange(r) {
+  const min = Math.floor(Number(r?.min));
+  const max = Math.floor(Number(r?.max));
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return { error: '숫자 범위를 입력하세요.' };
+  if (min < 1 || max > MAX_NUMBER) return { error: `범위는 1~${MAX_NUMBER} 안에서 정할 수 있습니다.` };
+  if (max - min + 1 < 25) return { error: '범위 안에 숫자가 25개 이상 있어야 합니다.' };
+  return { range: { min, max } };
 }
 
 // ---------- 소켓 이벤트 ----------
@@ -356,6 +387,7 @@ io.on('connection', (socket) => {
       state: 'lobby',
       mode: 'number', // 'number' | 'word'
       topic: '',
+      range: { ...DEFAULT_RANGE },
       players: [],
       called: [],
       turnIndex: 0,
@@ -432,9 +464,20 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  // 방장: 게임 모드 / 주제 설정
-  socket.on('setSettings', ({ mode, topic, password } = {}) => {
-    if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return;
+  // 방장: 게임 모드 / 주제 / 숫자 범위 / 비밀번호 설정
+  socket.on('setSettings', ({ mode, topic, password, range } = {}, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return reply({ ok: false });
+    if (range !== undefined) {
+      const r = cleanRange(range);
+      if (r.error) { fail(r.error); return reply({ ok: false, error: r.error }); }
+      if (r.range.min !== room.range.min || r.range.max !== room.range.max) {
+        room.range = r.range;
+        // 범위가 바뀌면 숫자 보드를 다시 작성해야 함
+        if (room.mode === 'number') for (const p of room.players) p.board = null;
+        addLog(room, `숫자 범위: ${r.range.min} ~ ${r.range.max} (보드를 다시 작성하세요)`);
+      }
+    }
     if (typeof password === 'string') {
       const pw = cleanPassword(password);
       if (pw !== room.password) {
@@ -445,7 +488,7 @@ io.on('connection', (socket) => {
     if (mode === 'number' || mode === 'word') {
       if (mode !== room.mode) {
         room.mode = mode;
-        for (const p of room.players) p.board = mode === 'number' ? randomBoard() : null;
+        for (const p of room.players) p.board = null;
         addLog(room, mode === 'word' ? '주제 모드로 변경되었습니다.' : '숫자 모드로 변경되었습니다.');
       }
     }
@@ -456,17 +499,15 @@ io.on('connection', (socket) => {
         if (t) addLog(room, `주제: ${t}`);
       }
     }
+    reply({ ok: true });
     broadcast(room);
   });
 
+  // 작성한 보드의 배치만 섞기
   socket.on('shuffleBoard', inRoom(() => {
     if (room.state !== 'lobby') return;
     const p = me();
-    if (room.mode === 'number') p.board = randomBoard();
-    else if (p.board) {
-      const order = randomBoard().map((n) => n - 1);
-      p.board = order.map((i) => p.board[i]);
-    }
+    if (p.board) p.board = shuffle(p.board);
     broadcast(room);
   }));
 
@@ -477,10 +518,9 @@ io.on('connection', (socket) => {
     const reject = (msg) => { fail(msg); reply({ ok: false, error: msg }); };
     if (room.state !== 'lobby') return reject('대기실에서만 보드를 바꿀 수 있습니다.');
     if (room.mode === 'number') {
-      if (!Array.isArray(board) || board.length !== 25) return reject('잘못된 보드입니다.');
-      const sorted = [...board].map(Number).sort((a, b) => a - b);
-      if (!sorted.every((n, i) => n === i + 1)) return reject('1~25 숫자를 한 번씩 사용해야 합니다.');
-      me().board = board.map(Number);
+      const { error, nums } = validateNumbers(board, room.range);
+      if (error) return reject(error);
+      me().board = nums;
     } else {
       const { error, words } = validateWords(board);
       if (error) return reject(error);
@@ -495,15 +535,15 @@ io.on('connection', (socket) => {
     if (room.hostId !== socket.id) return fail('방장만 시작할 수 있습니다.');
     if (room.state !== 'lobby') return;
     if (room.players.length < 2) return fail('2명 이상이어야 시작할 수 있습니다.');
-    if (room.mode === 'word') {
-      if (!room.topic) return fail('주제를 입력하세요.');
-      const notReady = room.players.filter((p) => !p.board);
-      if (notReady.length) return fail(`아직 보드를 완성하지 않은 플레이어: ${notReady.map((p) => p.name).join(', ')}`);
-    }
+    if (room.mode === 'word' && !room.topic) return fail('주제를 입력하세요.');
+    const notReady = room.players.filter((p) => !p.board);
+    if (notReady.length) return fail(`아직 준비하지 않은 플레이어: ${notReady.map((p) => p.name).join(', ')}`);
     room.state = 'playing';
     room.called = [];
+    for (const p of room.players) { p.claimed = new Set(); p.finished = false; p.rank = null; }
     room.turnIndex = Math.floor(Math.random() * room.players.length);
-    addLog(room, `게임 시작! ${room.mode === 'word' ? `[주제: ${room.topic}] ` : ''}첫 차례: ${room.players[room.turnIndex].name}`);
+    const what = room.mode === 'word' ? `[주제: ${room.topic}] ` : `[숫자 ${room.range.min}~${room.range.max}] `;
+    addLog(room, `게임 시작! ${what}첫 차례: ${room.players[room.turnIndex].name}`);
     startTurnTimer(room);
     broadcast(room);
   });
@@ -515,20 +555,20 @@ io.on('connection', (socket) => {
     if (caller?.id !== socket.id) return fail('당신의 차례가 아닙니다.');
     const set = calledSet(room);
 
-    if (room.mode === 'number') {
-      const num = Number(value);
-      if (!Number.isInteger(num) || num < 1 || num > 25) return fail('잘못된 숫자입니다.');
-      if (set.has(norm(num))) return fail('이미 호출된 숫자입니다.');
-      return doCall(room, num);
-    }
-
-    // 주제 모드: 자기 보드에 있는 단어만 부를 수 있음 (띄어쓰기 무시 비교)
-    const key = norm(value || '');
-    const word = caller.board.find((w) => norm(w) === key);
-    if (!word) return fail('내 보드에 있는 단어만 부를 수 있습니다.');
-    if (set.has(key)) return fail('이미 호출된 단어입니다.');
-    doCall(room, word);
+    // 숫자·주제 모두 자기 보드에 있는 값만 부를 수 있음 (단어는 띄어쓰기 무시 비교)
+    const key = norm(value ?? '');
+    const found = caller.board.find((v) => norm(v) === key);
+    if (found === undefined) return fail(room.mode === 'number' ? '내 보드에 있는 숫자만 부를 수 있습니다.' : '내 보드에 있는 단어만 부를 수 있습니다.');
+    if (set.has(key)) return fail('이미 호출되었습니다.');
+    doCall(room, found);
   });
+
+  // 빙고 선언: 다 채워진 줄의 칸을 터치
+  socket.on('claim', inRoom((cellIdx) => {
+    const idx = Number(cellIdx);
+    if (!Number.isInteger(idx) || idx < 0 || idx > 24) return;
+    if (claimLines(room, me(), idx)) broadcast(room);
+  }));
 
   socket.on('backToLobby', () => {
     if (!room || !me() || room.hostId !== socket.id || room.state !== 'ended') return;
@@ -537,8 +577,8 @@ io.on('connection', (socket) => {
     for (const p of room.players) {
       p.finished = false;
       p.rank = null;
-      if (room.mode === 'number') p.board = randomBoard();
-      // 주제 모드는 작성한 단어를 유지 (대기실에서 수정 가능)
+      p.claimed = new Set();
+      // 작성한 보드는 유지 (대기실에서 수정·섞기 가능)
     }
     addLog(room, '대기실로 돌아왔습니다.');
     broadcast(room);
@@ -553,12 +593,15 @@ io.on('connection', (socket) => {
 
   // 빠른 반응 스티커: 방 전체에 전달 (기록은 남기지 않음)
   let lastReactionAt = 0;
-  socket.on('react', inRoom((id) => {
-    if (!REACTIONS.includes(id)) return;
+  socket.on('react', inRoom((id, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    if (!REACTIONS.includes(id)) return reply({ ok: false });
     const now = Date.now();
-    if (now - lastReactionAt < REACTION_COOLDOWN_MS) return;
+    const wait = REACTION_COOLDOWN_MS - (now - lastReactionAt);
+    if (wait > 0) return reply({ ok: false, waitMs: wait });
     lastReactionAt = now;
     io.to(room.code).emit('reaction', { id, from: socket.id, name: me().name });
+    reply({ ok: true, waitMs: REACTION_COOLDOWN_MS });
   }));
 
   // 나가기 버튼: 즉시 퇴장
