@@ -131,3 +131,19 @@ button.small { padding: 4px 10px; font-size: .8rem; }
   width: 100%; margin: 8px 0; padding: 10px; border-radius: 10px; border: 1px solid var(--line);
   font: inherit; color: var(--text); resize: vertical;
 }
+
+/* ---------- 모바일 레이아웃 수정: 긴 단어가 칸 너비를 밀어내지 않도록 ---------- */
+.layout { grid-template-columns: minmax(0, 1fr) 300px; }
+@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.board { grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
+.cell, .board.editor input { min-width: 0; width: 100%; }
+.board.words .cell { overflow: hidden; }
+@media (max-width: 480px) {
+  #app { padding: 12px; }
+  .board { gap: 5px; padding: 8px; }
+  .board.words .cell { font-size: .72rem; padding: 2px; border-radius: 8px; }
+}
+
+/* 연결 끊김 표시 */
+.players li.offline .pname { opacity: .5; }
+.badge.off { background: #ffe6df; color: #c2410c; }

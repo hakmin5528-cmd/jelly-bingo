@@ -6,6 +6,14 @@ let editing = null; // 숫자 모드 직접 배치 중인 보드 (빈칸은 null
 let wordEditing = false; // 주제 모드 단어 작성 중
 let wordGridBuilt = false;
 let timerHandle = null;
+let turnDeadline = null; // 로컬 시계 기준 차례 마감 시각
+let offline = false; // 연결이 끊겨 재연결 시도 중
+
+// 재접속용 세션 (탭마다 따로, 새로고침해도 유지)
+const SESSION_KEY = 'bingoSession';
+const loadSession = () => { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { return null; } };
+const saveSession = (s) => { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch {} };
+const clearSession = () => { try { sessionStorage.removeItem(SESSION_KEY); } catch {} };
 
 // 서버와 같은 규칙: 띄어쓰기·대소문자 무시
 const norm = (v) => String(v).normalize('NFC').replace(/\s+/g, '').toLowerCase();
@@ -35,7 +43,7 @@ const urlCode = new URLSearchParams(location.search).get('room');
 if (urlCode) $('codeInput').value = urlCode.toUpperCase();
 
 // ---------- 방 ----------
-$('leaveBtn').onclick = () => socket.emit('leaveRoom');
+$('leaveBtn').onclick = () => { clearSession(); socket.emit('leaveRoom'); };
 $('copyBtn').onclick = () => {
   const link = `${location.origin}${location.pathname}?room=${state.code}`;
   navigator.clipboard?.writeText(link).then(() => toast('초대 링크를 복사했습니다.'), () => toast(state.code));
@@ -94,27 +102,53 @@ $('bulkBtn').onclick = () => {
   markDuplicates();
   toast(`${Math.min(items.length, 25)}개를 채웠습니다.${items.length > 25 ? ' (25개 초과분은 무시)' : ''}`);
 };
-$('submitWordsBtn').onclick = () => socket.emit('setBoard', wordInputs().map((i) => i.value));
+$('submitWordsBtn').onclick = () => {
+  // 서버 응답(ack)으로 성공 여부를 받아 편집 화면을 닫는다 (내용이 그대로여도 닫힘)
+  socket.emit('setBoard', wordInputs().map((i) => i.value), (res) => {
+    if (res?.ok) {
+      wordEditing = false;
+      wordGridBuilt = false;
+      render();
+    }
+  });
+};
 
 socket.on('state', (s) => {
-  const prev = state;
   if (s.state !== 'lobby') { editing = null; wordEditing = false; }
-  // 주제 모드로 바뀌었거나 보드가 비어 있으면 작성 화면 열기
+  // 주제 모드인데 보드가 비어 있으면 작성 화면 열기
   if (s.state === 'lobby' && s.mode === 'word' && !s.me.board) wordEditing = true;
-  // 제출이 받아들여지면 작성 화면 닫기
-  if (wordEditing && s.me.board && prev && JSON.stringify(prev.me.board) !== JSON.stringify(s.me.board)) {
-    wordEditing = false;
-  }
   if (s.mode !== 'word') wordEditing = false;
   if (!wordEditing) wordGridBuilt = false;
+  turnDeadline = s.turnMsLeft != null ? Date.now() + s.turnMsLeft : null;
+  offline = false;
   state = s;
   render();
 });
-socket.on('left', () => { state = null; editing = null; wordEditing = false; wordGridBuilt = false; render(); });
+
+const resetToHome = () => {
+  clearSession();
+  state = null; editing = null; wordEditing = false; wordGridBuilt = false; offline = false;
+  render();
+};
+socket.on('session', saveSession);
+socket.on('left', resetToHome);
+socket.on('kicked', (msg) => { toast(msg); resetToHome(); });
 socket.on('errorMsg', toast);
-socket.on('disconnect', () => {
-  if (state) toast('서버와 연결이 끊어졌습니다.');
-  state = null;
+
+// 접속(재접속 포함) 시 저장된 세션이 있으면 원래 자리로 복귀
+socket.on('connect', () => {
+  const sess = loadSession();
+  if (!sess) return;
+  socket.emit('resume', sess, (res) => {
+    if (res?.ok) return;
+    if (state) toast('게임에 다시 들어가지 못했습니다. (방이 끝났거나 시간이 지났습니다)');
+    resetToHome();
+  });
+});
+socket.on('disconnect', (reason) => {
+  if (!state) return;
+  if (reason === 'io server disconnect') return; // 서버가 내보낸 경우 (kicked 에서 처리)
+  offline = true;
   render();
 });
 
@@ -152,7 +186,10 @@ function render() {
   const status = $('status');
   status.classList.toggle('my-turn', myTurn);
   clearInterval(timerHandle);
-  if (inLobby) {
+  if (offline) {
+    status.classList.remove('my-turn');
+    status.textContent = '⚠️ 연결이 끊겼습니다. 다시 연결하는 중...';
+  } else if (inLobby) {
     const readyCnt = state.players.filter((p) => p.ready).length;
     if (wordMode && wordEditing) status.textContent = '주제에 맞는 단어 25개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)';
     else if (isHost) status.textContent = wordMode
@@ -163,7 +200,7 @@ function render() {
     const turnP = state.players.find((p) => p.id === state.turnPlayerId);
     const what = wordMode ? '단어' : '숫자';
     const update = () => {
-      const left = Math.max(0, Math.ceil((state.turnEndsAt - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
       if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
       else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
     };
@@ -200,7 +237,7 @@ function render() {
       const marked = state.me.marked[idx];
       if (bingoCells.has(idx)) el.classList.add('bingo');
       else if (marked) el.classList.add('marked');
-      if (myTurn && !marked) {
+      if (myTurn && !marked && !offline) {
         el.classList.add('clickable');
         el.onclick = () => socket.emit('call', value);
       }
@@ -231,6 +268,10 @@ function render() {
     name.textContent = p.name;
     const info = document.createElement('span');
     let html = '';
+    if (!p.connected) {
+      li.classList.add('offline');
+      html += '<span class="badge off">연결 끊김</span> ';
+    }
     if (p.id === state.hostId) html += '<span class="badge host">방장</span> ';
     if (inLobby && wordMode) {
       html += p.ready ? '<span class="badge win">완료</span>' : '<span class="badge">작성 중</span>';

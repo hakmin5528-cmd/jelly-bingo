@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -8,6 +9,8 @@ const MAX_PLAYERS = 8;
 const LINES_TO_WIN = 3;
 const TURN_SECONDS = 30;
 const MAX_WORD_LEN = 20;
+const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리를 유지하는 시간
+const MAX_LOG = 50;
 
 const app = express();
 const server = http.createServer(app);
@@ -70,7 +73,10 @@ function cleanName(name) {
 
 function newPlayer(room, id, name) {
   return {
-    id,
+    id, // 현재 소켓 id (재접속하면 바뀜)
+    key: crypto.randomUUID(), // 재접속용 비밀 키 (본인에게만 전달)
+    connected: true,
+    dropTimer: null,
     name: cleanName(name),
     board: room.mode === 'number' ? randomBoard() : null,
     finished: false,
@@ -95,11 +101,13 @@ function publicState(room, forId) {
     topic: room.topic,
     called: room.called,
     turnPlayerId: room.state === 'playing' && current ? current.id : null,
-    turnEndsAt: room.turnEndsAt,
+    // 클라이언트 시계와 무관하도록 남은 시간(ms)으로 전달
+    turnMsLeft: room.turnEndsAt ? Math.max(0, room.turnEndsAt - Date.now()) : null,
     linesToWin: LINES_TO_WIN,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
+      connected: p.connected,
       ready: !!p.board,
       lines: completedLines(p.board, set).length,
       finished: p.finished,
@@ -125,6 +133,7 @@ function broadcast(room) {
 
 function addLog(room, text) {
   room.log.push({ t: Date.now(), text });
+  if (room.log.length > MAX_LOG) room.log.splice(0, room.log.length - MAX_LOG);
 }
 
 function clearTurnTimer(room) {
@@ -216,6 +225,7 @@ function removePlayer(room, socketId) {
   const idx = room.players.findIndex((p) => p.id === socketId);
   if (idx === -1) return;
   const [left] = room.players.splice(idx, 1);
+  if (left.dropTimer) clearTimeout(left.dropTimer);
   addLog(room, `${left.name}님이 나갔습니다.`);
 
   if (room.players.length === 0) {
@@ -262,6 +272,13 @@ io.on('connection', (socket) => {
 
   const fail = (msg) => socket.emit('errorMsg', msg);
   const me = () => room && room.players.find((p) => p.id === socket.id);
+  const sendSession = (p) => socket.emit('session', { code: room.code, key: p.key });
+
+  // 방에 속한 상태에서만 실행되는 핸들러 (다른 창에 자리를 넘긴 소켓 등은 무시)
+  const inRoom = (fn) => (...args) => {
+    if (!room || !me()) return;
+    fn(...args);
+  };
 
   socket.on('createRoom', ({ name } = {}) => {
     if (room) return fail('이미 방에 참여 중입니다.');
@@ -280,8 +297,10 @@ io.on('connection', (socket) => {
       log: [],
     };
     rooms.set(code, room);
-    room.players.push(newPlayer(room, socket.id, name));
+    const p = newPlayer(room, socket.id, name);
+    room.players.push(p);
     socket.join(code);
+    sendSession(p);
     addLog(room, `${cleanName(name)}님이 방을 만들었습니다.`);
     broadcast(room);
   });
@@ -293,15 +312,47 @@ io.on('connection', (socket) => {
     if (target.state !== 'lobby') return fail('이미 게임이 진행 중입니다.');
     if (target.players.length >= MAX_PLAYERS) return fail(`방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
     room = target;
-    room.players.push(newPlayer(room, socket.id, name));
+    const p = newPlayer(room, socket.id, name);
+    room.players.push(p);
     socket.join(room.code);
+    sendSession(p);
     addLog(room, `${cleanName(name)}님이 입장했습니다.`);
+    broadcast(room);
+  });
+
+  // 새로고침·일시적 연결 끊김 후 원래 자리로 복귀
+  socket.on('resume', ({ code, key } = {}, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    if (room) return reply({ ok: true });
+    const target = rooms.get(String(code || '').toUpperCase());
+    const p = target && target.players.find((x) => x.key === key);
+    if (!p) return reply({ ok: false });
+
+    // 같은 자리에 다른 창이 연결돼 있으면 그 창은 내보낸다
+    if (p.connected && p.id !== socket.id) {
+      const old = io.sockets.sockets.get(p.id);
+      if (old) {
+        old.emit('kicked', '다른 창에서 같은 자리로 접속했습니다.');
+        old.disconnect(true);
+      }
+    }
+    if (p.dropTimer) clearTimeout(p.dropTimer);
+    p.dropTimer = null;
+
+    const oldId = p.id;
+    p.id = socket.id;
+    p.connected = true;
+    if (target.hostId === oldId) target.hostId = socket.id;
+    room = target;
+    socket.join(room.code);
+    addLog(room, `${p.name}님이 다시 연결되었습니다.`);
+    reply({ ok: true });
     broadcast(room);
   });
 
   // 방장: 게임 모드 / 주제 설정
   socket.on('setSettings', ({ mode, topic } = {}) => {
-    if (!room || room.state !== 'lobby' || room.hostId !== socket.id) return;
+    if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return;
     if (mode === 'number' || mode === 'word') {
       if (mode !== room.mode) {
         room.mode = mode;
@@ -319,8 +370,8 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('shuffleBoard', () => {
-    if (!room || room.state !== 'lobby') return;
+  socket.on('shuffleBoard', inRoom(() => {
+    if (room.state !== 'lobby') return;
     const p = me();
     if (room.mode === 'number') p.board = randomBoard();
     else if (p.board) {
@@ -328,26 +379,30 @@ io.on('connection', (socket) => {
       p.board = order.map((i) => p.board[i]);
     }
     broadcast(room);
-  });
+  }));
 
   // 직접 배치한 보드 제출 (숫자: 1~25 한 번씩 / 주제: 단어 25개)
-  socket.on('setBoard', (board) => {
-    if (!room || room.state !== 'lobby') return;
+  // ack 콜백으로 성공/실패를 알려준다 (내용이 그대로여도 성공 응답)
+  socket.on('setBoard', inRoom((board, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const reject = (msg) => { fail(msg); reply({ ok: false, error: msg }); };
+    if (room.state !== 'lobby') return reject('대기실에서만 보드를 바꿀 수 있습니다.');
     if (room.mode === 'number') {
-      if (!Array.isArray(board) || board.length !== 25) return fail('잘못된 보드입니다.');
+      if (!Array.isArray(board) || board.length !== 25) return reject('잘못된 보드입니다.');
       const sorted = [...board].map(Number).sort((a, b) => a - b);
-      if (!sorted.every((n, i) => n === i + 1)) return fail('1~25 숫자를 한 번씩 사용해야 합니다.');
+      if (!sorted.every((n, i) => n === i + 1)) return reject('1~25 숫자를 한 번씩 사용해야 합니다.');
       me().board = board.map(Number);
     } else {
       const { error, words } = validateWords(board);
-      if (error) return fail(error);
+      if (error) return reject(error);
       me().board = words;
     }
+    reply({ ok: true });
     broadcast(room);
-  });
+  }));
 
   socket.on('startGame', () => {
-    if (!room) return;
+    if (!room || !me()) return;
     if (room.hostId !== socket.id) return fail('방장만 시작할 수 있습니다.');
     if (room.state !== 'lobby') return;
     if (room.players.length < 2) return fail('2명 이상이어야 시작할 수 있습니다.');
@@ -387,7 +442,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('backToLobby', () => {
-    if (!room || room.hostId !== socket.id || room.state !== 'ended') return;
+    if (!room || !me() || room.hostId !== socket.id || room.state !== 'ended') return;
     room.state = 'lobby';
     room.called = [];
     for (const p of room.players) {
@@ -400,26 +455,38 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('chat', (text) => {
-    if (!room) return;
+  socket.on('chat', inRoom((text) => {
     const t = String(text || '').trim().slice(0, 100);
     if (!t) return;
     addLog(room, `💬 ${me().name}: ${t}`);
     broadcast(room);
-  });
+  }));
 
-  const leave = () => {
-    if (!room) return;
-    const r = room;
-    room = null;
-    socket.leave(r.code);
-    removePlayer(r, socket.id);
-  };
+  // 나가기 버튼: 즉시 퇴장
   socket.on('leaveRoom', () => {
-    leave();
+    if (room && me()) {
+      const r = room;
+      socket.leave(r.code);
+      removePlayer(r, socket.id);
+    }
+    room = null;
     socket.emit('left');
   });
-  socket.on('disconnect', leave);
+
+  // 연결 끊김: 바로 내보내지 않고 일정 시간 자리를 유지
+  socket.on('disconnect', () => {
+    const p = me();
+    const r = room;
+    room = null;
+    if (!r || !p) return; // 이미 다른 창이 자리를 가져간 경우
+    p.connected = false;
+    addLog(r, `${p.name}님의 연결이 끊겼습니다. (${RECONNECT_GRACE_SECONDS}초 대기)`);
+    p.dropTimer = setTimeout(() => {
+      p.dropTimer = null;
+      if (!p.connected) removePlayer(r, p.id);
+    }, RECONNECT_GRACE_SECONDS * 1000);
+    broadcast(r);
+  });
 });
 
 server.listen(PORT, () => {
