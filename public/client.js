@@ -7,6 +7,7 @@ let wordEditing = false; // 주제 모드 단어 작성 중
 let wordGridBuilt = false;
 let timerHandle = null;
 let turnDeadline = null; // 로컬 시계 기준 차례 마감 시각
+let resultDeadline = null; // 결과 화면 → 대기실 자동 복귀 시각
 let offline = false; // 연결이 끊겨 재연결 시도 중
 let pendingFx = null; // 다음 렌더링에 적용할 연출 (새로 체크된 칸, 새로 완성된 줄)
 
@@ -394,6 +395,7 @@ socket.on('state', (s) => {
   if (key !== editorKey) { editorKey = key; wordGridBuilt = false; }
   if (!wordEditing) wordGridBuilt = false;
   turnDeadline = s.turnMsLeft != null ? Date.now() + s.turnMsLeft : null;
+  resultDeadline = s.resultMsLeft != null ? Date.now() + s.resultMsLeft : null;
   offline = false;
   pendingFx = diffForFx(s);
   state = s;
@@ -541,8 +543,7 @@ function diffForFx(s) {
   const marked = new Set((s.me?.marked || []).flatMap((m, i) => (m ? [i] : [])));
   const lines = new Set((s.me?.completed || []).map((l) => l.join(',')));
   const ranks = new Map(s.players.map((p) => [p.id, p.rank]));
-  const claimable = new Set((s.me?.claimable || []).map((l) => l.join(',')));
-  fxPrev = { code: s.code, state: s.state, marked, lines, ranks, claimable };
+  fxPrev = { code: s.code, state: s.state, marked, lines, ranks };
 
   const res = { newMarked: new Set(), newLines: [] };
   // 첫 화면·다른 방·게임 시작 직후·대기실 복귀 때는 연출 없음
@@ -551,8 +552,6 @@ function diffForFx(s) {
   for (const i of marked) if (!prev.marked.has(i)) res.newMarked.add(i);
   res.newLines = (s.me?.completed || []).filter((l) => !prev.lines.has(l.join(',')));
   // 새로 터치 가능한 줄이 생기면 알려줌
-  // (안내는 상단 상태 표시줄과 반짝이는 칸으로 — 말풍선은 줄을 가려서 사용 안 함)
-  if ([...claimable].some((k) => !prev.claimable?.has(k))) buzz(20);
 
   // 순위가 새로 정해진 사람
   for (const p of s.players) {
@@ -693,14 +692,20 @@ function render() {
     const update = () => {
       const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
       if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
-      else if (state.me.claimable.length) status.textContent = `✨ 반짝이는 줄을 터치해서 빙고하세요!${myTurn ? ` (내 차례 ${left}초)` : ''}`;
       else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
     };
     update();
     timerHandle = setInterval(update, 250);
   } else {
     const ranked = [...state.players].sort((a, b) => a.rank - b.rank);
-    status.textContent = '🏁 게임 종료 — ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
+    // 결과를 보여주고 몇 초 뒤 대기실로 자동 복귀
+    const result = '🏁 게임 종료 — ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
+    const update = () => {
+      const left = Math.max(0, Math.ceil((resultDeadline - Date.now()) / 1000));
+      status.textContent = `${result}  (${left}초 후 대기실로)`;
+    };
+    update();
+    timerHandle = setInterval(update, 250);
   }
 
   // 보드 작성 화면 (숫자·주제 공통)
@@ -718,7 +723,6 @@ function render() {
   board.classList.toggle('words', wordMode);
   board.innerHTML = '';
   const bingoCells = new Set((state.me?.completed || []).flat());
-  const claimCells = new Set((state.me?.claimable || []).flat());
   const fx = pendingFx || { newMarked: new Set(), newLines: [] };
   pendingFx = null;
   // 새로 완성된 줄: 칸별로 순서대로 점프
@@ -743,11 +747,7 @@ function render() {
           el.classList.add('pop');
         }
       }
-      if (claimCells.has(idx) && !offline) {
-        // 다 채워진 줄: 터치하면 빙고 선언
-        el.classList.add('clickable', 'claimable');
-        el.onclick = () => socket.emit('claim', idx);
-      } else if (myTurn && !marked && !offline) {
+      if (myTurn && !marked && !offline) {
         el.classList.add('clickable');
         el.onclick = () => socket.emit('call', value);
       }

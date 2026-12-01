@@ -94,7 +94,6 @@ function newPlayer(room, id, name) {
     dropTimer: null,
     name: cleanName(name),
     board: null, // 직접 작성해서 제출해야 준비 완료
-    claimed: new Set(), // 터치해서 선언한 빙고 줄 번호
     finished: false,
     rank: null,
   };
@@ -124,6 +123,8 @@ function publicState(room, forId) {
     turnPlayerId: room.state === 'playing' && current ? current.id : null,
     // 클라이언트 시계와 무관하도록 남은 시간(ms)으로 전달
     turnMsLeft: room.turnEndsAt ? Math.max(0, room.turnEndsAt - Date.now()) : null,
+    // 게임 종료 후 대기실로 자동 복귀까지 남은 시간
+    resultMsLeft: room.resultEndsAt ? Math.max(0, room.resultEndsAt - Date.now()) : null,
     linesToWin: LINES_TO_WIN,
     maxPlayers: MAX_PLAYERS,
     players: room.players.map((p) => ({
@@ -131,7 +132,7 @@ function publicState(room, forId) {
       name: p.name,
       connected: p.connected,
       ready: !!p.board,
-      lines: p.claimed.size, // 선언한 줄 수만 공개
+      lines: completedLineIdx(p.board, set).length,
       finished: p.finished,
       rank: p.rank,
     })),
@@ -140,10 +141,8 @@ function publicState(room, forId) {
           id: me.id,
           board: me.board,
           marked: me.board ? me.board.map((v) => set.has(norm(v))) : [],
-          // 선언 완료한 줄
-          completed: [...me.claimed].map((i) => LINES[i]),
-          // 다 채워졌지만 아직 터치하지 않은 줄 (터치하면 빙고)
-          claimable: me.finished ? [] : completedLineIdx(me.board, set).filter((i) => !me.claimed.has(i)).map((i) => LINES[i]),
+          // 완성된 줄 (자동 판정)
+          completed: completedLineIdx(me.board, set).map((i) => LINES[i]),
         }
       : null,
     log: room.log.slice(-30),
@@ -246,45 +245,66 @@ function nextTurn(room, fromIndex = room.turnIndex) {
   else endGame(room);
 }
 
+const RESULT_SECONDS = 5; // 게임 종료 후 결과를 보여주는 시간 (이후 대기실로 자동 복귀)
+
 function endGame(room) {
   clearTurnTimer(room);
   room.state = 'ended';
-  // 남은 사람: 선언한 줄이 많은 순으로 이어서 순위 (공동 순위 없음)
-  const rest = activePlayers(room).sort((a, b) => b.claimed.size - a.claimed.size);
-  let rank = room.players.filter((p) => p.finished).length;
-  for (const p of rest) {
-    p.finished = true;
-    p.rank = ++rank;
-  }
-  if (rest.length === 1) addLog(room, `🏁 게임 종료! 마지막까지 남은 플레이어: ${rest[0].name}`);
+  // 남은 사람: 완성한 줄이 많은 순으로 이어서 순위 (줄 수가 같으면 공동 순위)
+  const set = calledSet(room);
+  const rest = activePlayers(room)
+    .map((p) => ({ p, lines: completedLineIdx(p.board, set).length }))
+    .sort((a, b) => b.lines - a.lines);
+  const base = room.players.filter((p) => p.finished).length;
+  rest.forEach((x, i) => {
+    x.p.finished = true;
+    x.p.rank = i > 0 && x.lines === rest[i - 1].lines ? rest[i - 1].p.rank : base + i + 1;
+  });
+  if (rest.length === 1) addLog(room, `🏁 게임 종료! 마지막까지 남은 플레이어: ${rest[0].p.name}`);
   else addLog(room, '🏁 게임 종료!');
+  // 잠시 결과를 보여준 뒤 같은 인원 그대로 대기실(초기 상태)로
+  room.resultEndsAt = Date.now() + RESULT_SECONDS * 1000;
+  clearTimeout(room.resultTimer);
+  room.resultTimer = setTimeout(() => {
+    if (rooms.get(room.code) === room && room.state === 'ended') { resetToLobby(room); broadcast(room); }
+  }, RESULT_SECONDS * 1000);
+}
+
+/** 대기실 초기 상태로: 인원·방 설정은 유지, 게임 기록과 보드는 초기화 (각자 다시 준비) */
+function resetToLobby(room) {
+  clearTimeout(room.resultTimer);
+  room.resultTimer = null;
+  room.resultEndsAt = null;
+  clearTurnTimer(room);
+  room.state = 'lobby';
+  room.called = [];
+  for (const p of room.players) {
+    p.finished = false;
+    p.rank = null;
+    p.board = null;
+  }
+  addLog(room, '대기실로 돌아왔습니다. 보드를 새로 작성해 준비하세요.');
+}
+
+/** 3줄 이상 완성한 사람을 자동으로 빙고 처리. 같은 호출에서 동시에 완성하면 공동 순위 */
+function checkWinners(room) {
+  const set = calledSet(room);
+  const winners = activePlayers(room).filter((p) => completedLineIdx(p.board, set).length >= LINES_TO_WIN);
+  if (winners.length) {
+    const rank = room.players.filter((p) => p.finished).length + 1;
+    for (const p of winners) { p.finished = true; p.rank = rank; }
+    addLog(room, `🎉 ${winners.map((p) => p.name).join(', ')} — ${rank}등 빙고!`);
+  }
+  if (activePlayers(room).length <= 1) { endGame(room); return true; }
+  return false;
 }
 
 function doCall(room, value) {
   const caller = room.players[room.turnIndex];
   room.called.push(value);
   addLog(room, `${caller.name}: ${value}`);
-  // 빙고는 자동 판정하지 않음: 각자 줄을 터치해서 선언해야 함
-  nextTurn(room);
+  if (!checkWinners(room)) nextTurn(room);
   broadcast(room);
-}
-
-/** 빙고 선언: 터치한 칸이 포함된, 다 채워진 줄을 선언. 서버에 도착한 순서대로 순위 결정 */
-function claimLines(room, p, cellIdx) {
-  if (room.state !== 'playing' || p.finished || !p.board) return false;
-  const set = calledSet(room);
-  const lines = completedLineIdx(p.board, set).filter((i) => !p.claimed.has(i) && LINES[i].includes(cellIdx));
-  if (!lines.length) return false;
-  for (const i of lines) p.claimed.add(i);
-  addLog(room, `✨ ${p.name}님 ${p.claimed.size}줄 빙고!`);
-  if (p.claimed.size >= LINES_TO_WIN) {
-    p.rank = room.players.filter((x) => x.finished).length + 1;
-    p.finished = true;
-    addLog(room, `🎉 ${p.name}님 ${p.rank}등!`);
-    if (activePlayers(room).length <= 1) endGame(room);
-    else if (room.players[room.turnIndex] === p) nextTurn(room);
-  }
-  return true;
 }
 
 function removePlayer(room, socketId) {
@@ -296,6 +316,7 @@ function removePlayer(room, socketId) {
 
   if (room.players.length === 0) {
     clearTurnTimer(room);
+    clearTimeout(room.resultTimer);
     rooms.delete(room.code);
     notifyBrowse();
     return;
@@ -564,7 +585,7 @@ io.on('connection', (socket) => {
     if (notReady.length) return fail(`아직 준비하지 않은 플레이어: ${notReady.map((p) => p.name).join(', ')}`);
     room.state = 'playing';
     room.called = [];
-    for (const p of room.players) { p.claimed = new Set(); p.finished = false; p.rank = null; }
+    for (const p of room.players) { p.finished = false; p.rank = null; }
     room.turnIndex = Math.floor(Math.random() * room.players.length);
     const what = room.mode === 'word' ? `[주제: ${room.topic}] ` : `[숫자 ${room.range.min}~${room.range.max}] `;
     addLog(room, `게임 시작! ${what}첫 차례: ${room.players[room.turnIndex].name}`);
@@ -587,24 +608,10 @@ io.on('connection', (socket) => {
     doCall(room, found);
   });
 
-  // 빙고 선언: 다 채워진 줄의 칸을 터치
-  socket.on('claim', inRoom((cellIdx) => {
-    const idx = Number(cellIdx);
-    if (!Number.isInteger(idx) || idx < 0 || idx > 24) return;
-    if (claimLines(room, me(), idx)) broadcast(room);
-  }));
-
+  // 방장: 결과 화면에서 기다리지 않고 바로 대기실로
   socket.on('backToLobby', () => {
     if (!room || !me() || room.hostId !== socket.id || room.state !== 'ended') return;
-    room.state = 'lobby';
-    room.called = [];
-    for (const p of room.players) {
-      p.finished = false;
-      p.rank = null;
-      p.claimed = new Set();
-      // 작성한 보드는 유지 (대기실에서 수정·섞기 가능)
-    }
-    addLog(room, '대기실로 돌아왔습니다.');
+    resetToLobby(room);
     broadcast(room);
   });
 
