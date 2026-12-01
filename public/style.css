@@ -428,3 +428,9 @@ body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 �
 @keyframes feedIn { from { opacity: 0; transform: translateY(16px) scale(.7); } to { opacity: 1; transform: none; } }
 /* 쿨다운 안내는 흐려진 스티커 줄 한가운데에 */
 .react-cooldown { top: 50%; transform: translate(-50%, -50%); z-index: 2; pointer-events: none; }
+
+/* 방 만들기 팝업: 차례 시간 */
+.turn-row { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: .95rem; margin-top: 4px; }
+.turn-row input { width: 72px; text-align: center; }
+.turn-row small { font-size: .8rem; }
+#turnSecInput { width: 76px; flex: 0 0 76px; text-align: center; }

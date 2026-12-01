@@ -29,7 +29,10 @@ const getName = () => {
 };
 // ---------- 팝업 (비밀번호 입력 / 방 만들기) ----------
 let modalOk = null;
-function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, onOk }) {
+function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, turn = null, onOk }) {
+  // turn: 방 만들기에서 차례 시간 입력칸 표시 (값 = 초기값)
+  $('modalTurnRow').classList.toggle('hidden', turn === null);
+  if (turn !== null) $('modalTurn').value = turn;
   $('modalTitle').textContent = title;
   $('modalDesc').textContent = desc;
   $('modalOk').textContent = okText;
@@ -60,7 +63,10 @@ $('modalForm').onsubmit = (e) => {
 };
 
 // 방 만들기: 비밀번호는 선택
-$('createBtn').onclick = () => {
+const TURN_MIN = 5, TURN_MAX = 30, TURN_DEFAULT = 10;
+const validTurn = (v) => { const n = Number(v); return Number.isInteger(n) && n >= TURN_MIN && n <= TURN_MAX ? n : null; };
+
+function openCreateModal({ password = '', turn = TURN_DEFAULT, error = '' } = {}) {
   const name = getName();
   if (!name) return;
   openModal({
@@ -68,9 +74,21 @@ $('createBtn').onclick = () => {
     desc: '비밀번호를 걸면 「방 찾기」로 들어오는 사람은 비밀번호를 입력해야 합니다. 방 코드를 아는 사람은 바로 들어올 수 있어요. (비워두면 누구나 입장)',
     placeholder: '비밀번호 (선택)',
     okText: '만들기',
-    onOk: (password) => socket.emit('createRoom', { name, password }),
+    value: password,
+    error,
+    turn,
+    onOk: (pw) => {
+      const raw = $('modalTurn').value;
+      const t = validTurn(raw);
+      if (t === null) {
+        // 범위를 벗어나면 다시 열어서 안내 (입력한 비밀번호는 유지)
+        return openCreateModal({ password: pw, turn: raw, error: `차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.` });
+      }
+      socket.emit('createRoom', { name, password: pw, turnSeconds: t });
+    },
   });
-};
+}
+$('createBtn').onclick = () => openCreateModal();
 
 // 입장 공통: 비밀번호가 필요하면 팝업으로 받아서 다시 시도
 function tryJoin(target, password) {
@@ -276,6 +294,12 @@ $('pwSettingBtn').onclick = () => {
   toast(pw ? '비밀번호를 저장했습니다.' : '비밀번호를 해제했습니다.');
 };
 $('pwSettingInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('pwSettingBtn').click());
+$('turnSecBtn').onclick = () => {
+  const t = validTurn($('turnSecInput').value);
+  if (t === null) return toast(`차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.`);
+  socket.emit('setSettings', { turnSeconds: t }, (res) => res?.ok && toast(`차례 시간을 ${t}초로 정했습니다.`));
+};
+$('turnSecInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('turnSecBtn').click());
 $('rangeBtn').onclick = () => {
   const range = { min: $('rangeMin').value, max: $('rangeMax').value };
   socket.emit('setSettings', { range }, (res) => res?.ok && toast(`숫자 범위를 ${range.min} ~ ${range.max}로 정했습니다.`));
@@ -628,7 +652,8 @@ function render() {
   banner.append(wordMode ? '주제: ' : '숫자 범위: ');
   const b = document.createElement('strong');
   b.textContent = wordMode ? state.topic || '(방장이 정하는 중)' : `${state.range.min} ~ ${state.range.max}`;
-  banner.append(b);
+  banner.append(b, `  ·  ⏱️ 차례 ${state.turnSeconds}초`);
+  if (document.activeElement !== $('turnSecInput')) $('turnSecInput').value = state.turnSeconds;
 
   // 상태 메시지
   const status = $('status');

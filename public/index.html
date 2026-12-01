@@ -70,6 +70,12 @@
           <input id="rangeMax" type="number" inputmode="numeric" min="1" max="999" />
           <button id="rangeBtn">범위 저장</button>
         </div>
+        <div class="row topic-row range-row">
+          <span class="range-label">차례 시간</span>
+          <input id="turnSecInput" type="number" inputmode="numeric" min="5" max="30" step="1" />
+          <span>초</span>
+          <button id="turnSecBtn">시간 저장</button>
+        </div>
         <div class="row topic-row">
           <input id="pwSettingInput" maxlength="20" placeholder="🔓 비밀번호 없음" autocomplete="off" />
           <button id="pwSettingBtn">비밀번호 저장</button>
@@ -140,11 +146,17 @@
 
   <!-- 공용 팝업: 방 만들기(비밀번호 선택) / 비밀번호 입력 -->
   <div id="modal" class="modal-bg hidden">
-    <form id="modalForm" class="modal">
+    <form id="modalForm" class="modal" novalidate>
       <h3 id="modalTitle"></h3>
       <p id="modalDesc" class="muted"></p>
       <input id="modalInput" type="password" maxlength="20" autocomplete="off" />
       <label id="modalShowRow" class="check"><input id="modalShow" type="checkbox" /> 비밀번호 보기</label>
+      <!-- 방 만들기에서만 표시: 차례 시간 -->
+      <label id="modalTurnRow" class="turn-row hidden">
+        <span>차례 시간</span>
+        <input id="modalTurn" type="number" inputmode="numeric" min="5" max="30" step="1" value="10" />
+        <span>초 <small class="muted">(5~30초)</small></span>
+      </label>
       <p id="modalError" class="modal-error"></p>
       <div class="row two">
         <button type="button" id="modalCancel">취소</button>

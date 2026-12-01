@@ -7,7 +7,10 @@ const { Server } = require('socket.io');
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;
 const LINES_TO_WIN = 3;
-const TURN_SECONDS = 30;
+// 한 사람의 차례 시간 (방장이 방 만들 때 / 대기실에서 설정)
+const TURN_SECONDS_DEFAULT = 10;
+const TURN_SECONDS_MIN = 5;
+const TURN_SECONDS_MAX = 30;
 const MAX_WORD_LEN = 20;
 const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리를 유지하는 시간
 const MAX_LOG = 50;
@@ -116,6 +119,7 @@ function publicState(room, forId) {
     mode: room.mode,
     topic: room.topic,
     range: room.range,
+    turnSeconds: room.turnSeconds,
     called: room.called,
     turnPlayerId: room.state === 'playing' && current ? current.id : null,
     // 클라이언트 시계와 무관하도록 남은 시간(ms)으로 전달
@@ -209,7 +213,7 @@ function callableValues(room, player) {
 
 function startTurnTimer(room) {
   clearTurnTimer(room);
-  room.turnEndsAt = Date.now() + TURN_SECONDS * 1000;
+  room.turnEndsAt = Date.now() + room.turnSeconds * 1000;
   room.timer = setTimeout(() => {
     // 시간 초과 시 부를 수 있는 값 중 무작위로 자동 호출
     const current = room.players[room.turnIndex];
@@ -219,7 +223,7 @@ function startTurnTimer(room) {
     const value = options[Math.floor(Math.random() * options.length)];
     addLog(room, `⏰ ${current.name}님 시간 초과 — 자동 호출`);
     doCall(room, value);
-  }, TURN_SECONDS * 1000);
+  }, room.turnSeconds * 1000);
 }
 
 /** fromIndex 다음 사람 중 아직 끝나지 않았고 부를 값이 남은 사람에게 차례. 없으면 false */
@@ -340,6 +344,13 @@ function validateNumbers(nums, range) {
   return { nums: list };
 }
 
+/** 차례 시간: 5~30초 정수. 잘못된 값이면 null */
+function cleanTurnSeconds(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < TURN_SECONDS_MIN || n > TURN_SECONDS_MAX) return null;
+  return n;
+}
+
 function cleanRange(r) {
   const min = Math.floor(Number(r?.min));
   const max = Math.floor(Number(r?.max));
@@ -376,7 +387,7 @@ io.on('connection', (socket) => {
     fn(...args);
   };
 
-  socket.on('createRoom', ({ name, password } = {}) => {
+  socket.on('createRoom', ({ name, password, turnSeconds } = {}) => {
     if (room) return fail('이미 방에 참여 중입니다.');
     const code = makeCode();
     room = {
@@ -388,6 +399,7 @@ io.on('connection', (socket) => {
       mode: 'number', // 'number' | 'word'
       topic: '',
       range: { ...DEFAULT_RANGE },
+      turnSeconds: cleanTurnSeconds(turnSeconds) ?? TURN_SECONDS_DEFAULT,
       players: [],
       called: [],
       turnIndex: 0,
@@ -465,9 +477,21 @@ io.on('connection', (socket) => {
   });
 
   // 방장: 게임 모드 / 주제 / 숫자 범위 / 비밀번호 설정
-  socket.on('setSettings', ({ mode, topic, password, range } = {}, ack) => {
+  socket.on('setSettings', ({ mode, topic, password, range, turnSeconds } = {}, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
     if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return reply({ ok: false });
+    if (turnSeconds !== undefined) {
+      const t = cleanTurnSeconds(turnSeconds);
+      if (t === null) {
+        const error = `차례 시간은 ${TURN_SECONDS_MIN}~${TURN_SECONDS_MAX}초 사이로 정해주세요.`;
+        fail(error);
+        return reply({ ok: false, error });
+      }
+      if (t !== room.turnSeconds) {
+        room.turnSeconds = t;
+        addLog(room, `⏱️ 차례 시간: ${t}초`);
+      }
+    }
     if (range !== undefined) {
       const r = cleanRange(range);
       if (r.error) { fail(r.error); return reply({ ok: false, error: r.error }); }
