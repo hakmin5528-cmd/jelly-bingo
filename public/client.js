@@ -508,11 +508,42 @@ function diffForFx(s) {
   return res;
 }
 
+// ---------- 빠른 반응 스티커 ----------
+let reactCooldownUntil = 0;
+document.querySelectorAll('#reactBar button').forEach((btn) => {
+  btn.onclick = () => {
+    if (Date.now() < reactCooldownUntil) return;
+    reactCooldownUntil = Date.now() + 1000;
+    socket.emit('react', btn.dataset.react);
+    $('reactBar').classList.add('cooldown');
+    setTimeout(() => $('reactBar').classList.remove('cooldown'), 1000);
+  };
+});
+
+socket.on('reaction', ({ id, from, name }) => {
+  const box = document.createElement('div');
+  box.className = 'fx-sticker' + (noFx() ? ' still' : '');
+  // 여러 개가 겹치지 않게 위치를 조금씩 흩뿌림
+  box.style.left = 18 + Math.random() * 64 + '%';
+  box.style.top = 22 + Math.random() * 40 + '%';
+  box.style.setProperty('--tilt', (Math.random() * 16 - 8) + 'deg');
+  const img = document.createElement('img');
+  img.src = `stickers/${id}.webp`;
+  img.alt = '';
+  const tag = document.createElement('div');
+  tag.className = 'fx-sticker-name';
+  tag.textContent = from === socket.id ? '나' : name;
+  box.append(img, tag);
+  addFx(box, 2400);
+});
+
 // ---------- 렌더링 ----------
 function render() {
   $('home').classList.toggle('hidden', !!state || view !== 'home');
   $('browse').classList.toggle('hidden', !!state || view !== 'browse');
   $('room').classList.toggle('hidden', !state);
+  $('reactBar').classList.toggle('hidden', !state);
+  document.body.classList.toggle('has-react-bar', !!state);
   if (!state) return renderBrowse();
 
   const me = state.players.find((p) => p.id === socket.id);

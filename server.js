@@ -12,6 +12,8 @@ const MAX_WORD_LEN = 20;
 const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리를 유지하는 시간
 const MAX_LOG = 50;
 const MAX_PASSWORD_LEN = 20;
+const REACTIONS = ['um', 'gg', 'what', 'out', 'honey']; // public/stickers/<id>.webp
+const REACTION_COOLDOWN_MS = 1000; // 한 사람이 보낼 수 있는 간격
 
 const app = express();
 const server = http.createServer(app);
@@ -547,6 +549,16 @@ io.on('connection', (socket) => {
     if (!t) return;
     addLog(room, `💬 ${me().name}: ${t}`);
     broadcast(room);
+  }));
+
+  // 빠른 반응 스티커: 방 전체에 전달 (기록은 남기지 않음)
+  let lastReactionAt = 0;
+  socket.on('react', inRoom((id) => {
+    if (!REACTIONS.includes(id)) return;
+    const now = Date.now();
+    if (now - lastReactionAt < REACTION_COOLDOWN_MS) return;
+    lastReactionAt = now;
+    io.to(room.code).emit('reaction', { id, from: socket.id, name: me().name });
   }));
 
   // 나가기 버튼: 즉시 퇴장

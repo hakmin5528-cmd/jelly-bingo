@@ -331,3 +331,43 @@ button:active, .room-item:active { transform: scale(.95); }
 
 .patch h4 { margin: 4px 0 6px; font-size: 1.1rem; font-weight: 400; color: var(--accent); }
 .patch ul { margin: 0 0 14px; padding-left: 20px; color: var(--text); line-height: 1.7; }
+
+/* ---------- 빠른 반응 스티커 ---------- */
+.react-bar {
+  position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 40;
+  display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  background: rgba(255,255,255,.92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.08);
+  width: 100%; max-width: 460px; justify-content: space-between;
+}
+.react-bar button {
+  padding: 0; border: 2px solid transparent; border-radius: 14px; overflow: hidden; background: #eee;
+  width: 100%; max-width: 76px; aspect-ratio: 1; flex: 1; transition: opacity .2s, border-color .15s;
+}
+.react-bar button:hover { border-color: var(--accent); }
+.react-bar img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.react-bar.cooldown button { opacity: .5; }
+body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 내용이 가리지 않게 */
+
+.fx-sticker {
+  position: fixed; width: min(42vw, 190px); transform: translate(-50%, -50%) rotate(var(--tilt));
+  animation: stickerPop 2.4s cubic-bezier(.3, 1.4, .5, 1) forwards;
+}
+.fx-sticker img {
+  width: 100%; display: block; border-radius: 18px; border: 4px solid #fff;
+  box-shadow: 0 10px 30px rgba(0,0,0,.25);
+}
+.fx-sticker-name {
+  position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%);
+  background: var(--text); color: #fff; font-size: .85rem; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+}
+.fx-sticker.still { animation: stickerFade 2.4s linear forwards; }
+@keyframes stickerPop {
+  0%   { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt)) scale(.2); }
+  12%  { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt)) scale(1.12); }
+  20%  { transform: translate(-50%, -50%) rotate(calc(var(--tilt) * -1)) scale(.96); }
+  28%  { transform: translate(-50%, -50%) rotate(var(--tilt)) scale(1); }
+  82%  { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt)) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -70%) rotate(var(--tilt)) scale(.85); }
+}
+@keyframes stickerFade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
