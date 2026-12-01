@@ -8,6 +8,7 @@ let wordGridBuilt = false;
 let timerHandle = null;
 let turnDeadline = null; // 로컬 시계 기준 차례 마감 시각
 let offline = false; // 연결이 끊겨 재연결 시도 중
+let pendingFx = null; // 다음 렌더링에 적용할 연출 (새로 체크된 칸, 새로 완성된 줄)
 
 // 재접속용 세션 (탭마다 따로, 새로고침해도 유지)
 const SESSION_KEY = 'bingoSession';
@@ -26,16 +27,68 @@ const getName = () => {
   localStorage.setItem('bingoName', name);
   return name;
 };
+// ---------- 팝업 (비밀번호 입력 / 방 만들기) ----------
+let modalOk = null;
+function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', onOk }) {
+  $('modalTitle').textContent = title;
+  $('modalDesc').textContent = desc;
+  $('modalOk').textContent = okText;
+  $('modalError').textContent = error;
+  const inp = $('modalInput');
+  inp.placeholder = placeholder;
+  inp.value = value;
+  inp.type = $('modalShow').checked ? 'text' : 'password';
+  modalOk = onOk;
+  $('modal').classList.remove('hidden');
+  setTimeout(() => inp.focus(), 50);
+}
+const closeModal = () => { $('modal').classList.add('hidden'); modalOk = null; };
+$('modalCancel').onclick = closeModal;
+$('modal').addEventListener('click', (e) => e.target === $('modal') && closeModal());
+$('modalShow').onchange = () => { $('modalInput').type = $('modalShow').checked ? 'text' : 'password'; };
+$('modalForm').onsubmit = (e) => {
+  e.preventDefault();
+  const fn = modalOk;
+  const v = $('modalInput').value;
+  closeModal();
+  fn?.(v);
+};
+
+// 방 만들기: 비밀번호는 선택
 $('createBtn').onclick = () => {
   const name = getName();
-  if (name) socket.emit('createRoom', { name });
-};
-$('joinBtn').onclick = () => {
-  const name = getName();
-  const code = $('codeInput').value.trim().toUpperCase();
   if (!name) return;
+  openModal({
+    title: '방 만들기',
+    desc: '비밀번호를 걸려면 입력하세요. 비워두면 누구나 들어올 수 있습니다.',
+    placeholder: '비밀번호 (선택)',
+    okText: '만들기',
+    onOk: (password) => socket.emit('createRoom', { name, password }),
+  });
+};
+
+// 입장 공통: 비밀번호가 필요하면 팝업으로 받아서 다시 시도
+function tryJoin(target, password) {
+  const name = getName();
+  if (!name) return;
+  socket.emit('joinRoom', { ...target, name, password }, (res) => {
+    if (res?.ok || !res?.needPassword) return;
+    openModal({
+      title: '🔒 비밀번호 입력',
+      desc: '비밀번호가 걸린 방입니다.',
+      placeholder: '비밀번호',
+      okText: '입장',
+      error: res.wrong ? '비밀번호가 틀렸습니다. 다시 입력하세요.' : '',
+      onOk: (pw) => tryJoin(target, pw),
+    });
+  });
+}
+
+// 루트 1: 코드로 입장
+$('joinBtn').onclick = () => {
+  const code = $('codeInput').value.trim().toUpperCase();
   if (!code) return toast('방 코드를 입력하세요.');
-  socket.emit('joinRoom', { code, name });
+  tryJoin({ code });
 };
 $('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('joinBtn').click());
 
@@ -43,7 +96,13 @@ $('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('joinBt
 let view = 'home'; // 방에 없을 때 보여줄 화면: 'home' | 'browse'
 let browseData = { rooms: [], online: 0, playing: 0 };
 
-const openBrowse = () => { view = 'browse'; socket.emit('browse'); render(); };
+// 루트 2: 방 찾기 목록에서 입장 (닉네임을 먼저 받음)
+const openBrowse = () => {
+  if (!getName()) return $('nameInput').focus();
+  view = 'browse';
+  socket.emit('browse');
+  render();
+};
 $('findBtn').onclick = openBrowse;
 $('browseBackBtn').onclick = () => { view = 'home'; render(); };
 $('emptyCreateBtn').onclick = () => { view = 'home'; render(); $('createBtn').click(); };
@@ -53,18 +112,15 @@ socket.on('rooms', (data) => {
   if (!state) render();
 });
 
-function joinFromList(code) {
-  const name = $('nameInput').value.trim();
-  if (!name) {
-    // 닉네임이 없으면 홈으로 돌아가 입력 받기 (코드는 미리 채워둠)
-    view = 'home';
-    $('codeInput').value = code;
-    render();
-    $('nameInput').focus();
-    return toast('닉네임을 먼저 입력하고 「입장」을 누르세요.');
-  }
-  localStorage.setItem('bingoName', name);
-  socket.emit('joinRoom', { code, name });
+function joinFromList(r) {
+  if (!r.locked) return tryJoin({ roomId: r.id });
+  openModal({
+    title: '🔒 비밀번호 입력',
+    desc: `${r.hostName || '이름 없음'}님의 방은 비밀번호가 걸려 있습니다.`,
+    placeholder: '비밀번호',
+    okText: '입장',
+    onOk: (pw) => tryJoin({ roomId: r.id }, pw),
+  });
 }
 
 function renderBrowse() {
@@ -84,10 +140,11 @@ function renderBrowse() {
     main.className = 'room-main';
     const title = document.createElement('div');
     title.className = 'room-title';
-    title.textContent = `${r.hostName || '이름 없음'}님의 방`;
+    title.textContent = `${r.locked ? '🔒 ' : ''}${r.hostName || '이름 없음'}님의 방`;
     const meta = document.createElement('div');
     meta.className = 'room-meta';
-    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · 코드 ${r.code}`;
+    // 방 코드는 목록에 표시하지 않음
+    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'}${r.locked ? ' · 비밀번호 필요' : ''}`;
     main.append(title, meta);
 
     const side = document.createElement('div');
@@ -101,7 +158,7 @@ function renderBrowse() {
     side.append(count, badge);
 
     li.append(main, side);
-    if (canJoin) li.onclick = () => joinFromList(r.code);
+    if (canJoin) li.onclick = () => joinFromList(r);
     list.appendChild(li);
   }
 }
@@ -134,6 +191,12 @@ document.querySelectorAll('.seg button').forEach((b) => {
 });
 $('topicBtn').onclick = () => socket.emit('setSettings', { topic: $('topicInput').value });
 $('topicInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('topicBtn').click());
+$('pwSettingBtn').onclick = () => {
+  const pw = $('pwSettingInput').value.trim();
+  socket.emit('setSettings', { password: pw });
+  toast(pw ? '비밀번호를 저장했습니다.' : '비밀번호를 해제했습니다.');
+};
+$('pwSettingInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('pwSettingBtn').click());
 
 // 단어 입력
 function wordInputs() {
@@ -188,6 +251,7 @@ socket.on('state', (s) => {
   if (!wordEditing) wordGridBuilt = false;
   turnDeadline = s.turnMsLeft != null ? Date.now() + s.turnMsLeft : null;
   offline = false;
+  pendingFx = diffForFx(s);
   state = s;
   render();
 });
@@ -221,6 +285,141 @@ socket.on('disconnect', (reason) => {
   render();
 });
 
+// ---------- 귀여운 연출 ----------
+const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const fxLayer = document.createElement('div');
+fxLayer.id = 'fx';
+document.body.appendChild(fxLayer);
+const FX_COLORS = ['#ff8fab', '#ffc94d', '#7bdff2', '#9be7b4', '#c3a6ff', '#ffa69e'];
+const FX_SHAPES = ['★', '♥', '●', '✦'];
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };
+
+function addFx(el, ms) {
+  fxLayer.appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+// 터치한 자리에서 반짝이가 톡 터짐
+function burst(x, y, n = 7) {
+  if (reduceMotion) return;
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('span');
+    s.className = 'fx-p';
+    s.textContent = pick(FX_SHAPES);
+    const ang = (Math.PI * 2 * i) / n + Math.random() * 0.6;
+    const dist = 26 + Math.random() * 22;
+    s.style.left = x + 'px';
+    s.style.top = y + 'px';
+    s.style.color = pick(FX_COLORS);
+    s.style.setProperty('--dx', Math.cos(ang) * dist + 'px');
+    s.style.setProperty('--dy', Math.sin(ang) * dist + 'px');
+    s.style.setProperty('--rot', (Math.random() * 180 - 90) + 'deg');
+    s.style.fontSize = 10 + Math.random() * 8 + 'px';
+    addFx(s, 700);
+  }
+}
+
+// 젤리처럼 말랑하게 눌리는 효과
+function squish(el) {
+  if (reduceMotion) return;
+  el.classList.remove('squish');
+  void el.offsetWidth; // 애니메이션 재시작
+  el.classList.add('squish');
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target.closest('button, .cell.clickable, .room-item:not(.disabled), .check');
+  if (!t || t.disabled) return;
+  burst(e.clientX, e.clientY);
+  squish(t);
+});
+
+// 화면 가운데에 통통 튀는 말풍선
+function banner(text, kind = '') {
+  const b = document.createElement('div');
+  b.className = 'fx-banner ' + kind;
+  b.textContent = text;
+  addFx(b, 1900);
+}
+
+// 색종이
+function confetti(n = 80) {
+  if (reduceMotion) return;
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('i');
+    c.className = 'fx-confetti';
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = pick(FX_COLORS);
+    c.style.setProperty('--drift', (Math.random() * 160 - 80) + 'px');
+    c.style.setProperty('--spin', (Math.random() * 720 - 360) + 'deg');
+    c.style.animationDuration = 1.6 + Math.random() * 1.4 + 's';
+    c.style.animationDelay = Math.random() * 0.4 + 's';
+    if (Math.random() < 0.4) c.style.borderRadius = '50%';
+    addFx(c, 3500);
+  }
+}
+
+// 3줄 빙고: 큰 "BINGO!" + 색종이
+function celebrate(sub) {
+  const wrap = document.createElement('div');
+  wrap.className = 'fx-celebrate';
+  const big = document.createElement('div');
+  big.className = 'fx-big';
+  [...'BINGO!'].forEach((ch, i) => {
+    const s = document.createElement('span');
+    s.textContent = ch;
+    s.style.animationDelay = i * 0.08 + 's';
+    s.style.color = FX_COLORS[i % FX_COLORS.length];
+    big.appendChild(s);
+  });
+  const small = document.createElement('div');
+  small.className = 'fx-sub';
+  small.textContent = sub;
+  wrap.append(big, small);
+  wrap.onclick = () => wrap.remove();
+  addFx(wrap, 2800);
+  confetti();
+  buzz([40, 60, 40]);
+}
+
+// 이전 상태와 비교해 새로 생긴 일에만 연출
+let fxPrev = null;
+function diffForFx(s) {
+  const prev = fxPrev;
+  const marked = new Set((s.me?.marked || []).flatMap((m, i) => (m ? [i] : [])));
+  const lines = new Set((s.me?.completed || []).map((l) => l.join(',')));
+  const ranks = new Map(s.players.map((p) => [p.id, p.rank]));
+  fxPrev = { code: s.code, state: s.state, marked, lines, ranks };
+
+  const res = { newMarked: new Set(), newLines: [] };
+  // 첫 화면·다른 방·게임 시작 직후·대기실 복귀 때는 연출 없음
+  if (!prev || prev.code !== s.code || prev.state === 'lobby' || s.state === 'lobby') return res;
+
+  for (const i of marked) if (!prev.marked.has(i)) res.newMarked.add(i);
+  res.newLines = (s.me?.completed || []).filter((l) => !prev.lines.has(l.join(',')));
+
+  // 순위가 새로 정해진 사람
+  for (const p of s.players) {
+    if (p.rank == null || prev.ranks.get(p.id) != null) continue;
+    const isLast = s.state === 'ended' && p.lines < s.linesToWin;
+    if (p.id === socket.id) {
+      if (isLast) banner('아쉬워요! 다음엔 꼭 💪', 'sad');
+      else setTimeout(() => celebrate(`${p.rank}등 축하해요! 🎉`), 350);
+    } else if (!isLast) {
+      banner(`${p.name}님 ${p.rank}등 빙고! 🎉`, 'other');
+    }
+  }
+  if (res.newLines.length) {
+    const me = s.players.find((p) => p.id === socket.id);
+    if (me && me.lines < s.linesToWin) {
+      banner(`${me.lines}줄 빙고! ✨`);
+      buzz(30);
+    }
+  }
+  return res;
+}
+
 // ---------- 렌더링 ----------
 function render() {
   $('home').classList.toggle('hidden', !!state || view !== 'home');
@@ -236,6 +435,8 @@ function render() {
 
   $('roomCode').textContent = state.code;
   $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명`;
+  $('lockMark').classList.toggle('hidden', !state.hasPassword);
+  if (isHost && document.activeElement !== $('pwSettingInput')) $('pwSettingInput').value = state.password || '';
 
   // 설정 영역 (대기실에서만, 방장만 수정 가능)
   $('settings').classList.toggle('hidden', !inLobby || !isHost);
@@ -293,6 +494,13 @@ function render() {
   board.classList.toggle('words', wordMode);
   board.innerHTML = '';
   const bingoCells = new Set((state.me?.completed || []).flat());
+  const fx = pendingFx || { newMarked: new Set(), newLines: [] };
+  pendingFx = null;
+  // 새로 완성된 줄: 칸별로 순서대로 점프
+  const waveDelay = new Map();
+  fx.newLines.forEach((line) => line.forEach((idx, k) => {
+    if (!waveDelay.has(idx)) waveDelay.set(idx, 0.25 + k * 0.07);
+  }));
   const cells = editing || state.me.board || [];
   cells.forEach((value, idx) => {
     const el = document.createElement('div');
@@ -308,6 +516,14 @@ function render() {
       const marked = state.me.marked[idx];
       if (bingoCells.has(idx)) el.classList.add('bingo');
       else if (marked) el.classList.add('marked');
+      if (!reduceMotion) {
+        if (waveDelay.has(idx)) {
+          el.classList.add('wave');
+          el.style.animationDelay = waveDelay.get(idx) + 's';
+        } else if (fx.newMarked.has(idx)) {
+          el.classList.add('pop');
+        }
+      }
       if (myTurn && !marked && !offline) {
         el.classList.add('clickable');
         el.onclick = () => socket.emit('call', value);

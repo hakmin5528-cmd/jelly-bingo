@@ -11,6 +11,7 @@ const TURN_SECONDS = 30;
 const MAX_WORD_LEN = 20;
 const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리를 유지하는 시간
 const MAX_LOG = 50;
+const MAX_PASSWORD_LEN = 20;
 
 const app = express();
 const server = http.createServer(app);
@@ -73,6 +74,10 @@ function cleanName(name) {
   return n || '플레이어';
 }
 
+function cleanPassword(pw) {
+  return String(pw ?? '').trim().slice(0, MAX_PASSWORD_LEN);
+}
+
 function newPlayer(room, id, name) {
   return {
     id, // 현재 소켓 id (재접속하면 바뀜)
@@ -98,6 +103,9 @@ function publicState(room, forId) {
   return {
     code: room.code,
     hostId: room.hostId,
+    hasPassword: !!room.password,
+    // 비밀번호 원문은 방장에게만 전달 (설정 화면에 표시)
+    password: forId === room.hostId ? room.password : undefined,
     state: room.state,
     mode: room.mode,
     topic: room.topic,
@@ -140,7 +148,9 @@ function roomList() {
   const order = { lobby: 0, playing: 1, ended: 2 };
   return [...rooms.values()]
     .map((r) => ({
-      code: r.code,
+      // 방 코드는 목록에 노출하지 않고, 목록 입장용 별도 id 만 전달
+      id: r.listId,
+      locked: !!r.password,
       hostName: r.players.find((p) => p.id === r.hostId)?.name || '',
       count: r.players.length,
       max: MAX_PLAYERS,
@@ -333,11 +343,13 @@ io.on('connection', (socket) => {
     fn(...args);
   };
 
-  socket.on('createRoom', ({ name } = {}) => {
+  socket.on('createRoom', ({ name, password } = {}) => {
     if (room) return fail('이미 방에 참여 중입니다.');
     const code = makeCode();
     room = {
       code,
+      listId: crypto.randomBytes(8).toString('hex'),
+      password: cleanPassword(password),
       hostId: socket.id,
       state: 'lobby',
       mode: 'number', // 'number' | 'word'
@@ -358,12 +370,24 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('joinRoom', ({ code, name } = {}) => {
-    if (room) return fail('이미 방에 참여 중입니다.');
-    const target = rooms.get(String(code || '').trim().toUpperCase());
-    if (!target) return fail('방을 찾을 수 없습니다.');
-    if (target.state !== 'lobby') return fail('이미 게임이 진행 중입니다.');
-    if (target.players.length >= MAX_PLAYERS) return fail(`방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
+  // 입장: 코드(code) 또는 방 찾기 목록의 id(roomId) 중 하나로
+  socket.on('joinRoom', ({ code, roomId, name, password } = {}, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const reject = (error, extra = {}) => { if (!extra.needPassword) fail(error); reply({ ok: false, error, ...extra }); };
+    if (room) return reject('이미 방에 참여 중입니다.');
+    const target = roomId
+      ? [...rooms.values()].find((r) => r.listId === String(roomId))
+      : rooms.get(String(code || '').trim().toUpperCase());
+    if (!target) return reject('방을 찾을 수 없습니다.');
+    if (target.state !== 'lobby') return reject('이미 게임이 진행 중입니다.');
+    if (target.players.length >= MAX_PLAYERS) return reject(`방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
+    if (target.password) {
+      if (password == null || password === '') return reject('비밀번호가 필요한 방입니다.', { needPassword: true });
+      if (String(password).trim() !== target.password) {
+        return reject('비밀번호가 틀렸습니다.', { needPassword: true, wrong: true });
+      }
+    }
+    reply({ ok: true });
     room = target;
     const p = newPlayer(room, socket.id, name);
     room.players.push(p);
@@ -405,8 +429,15 @@ io.on('connection', (socket) => {
   });
 
   // 방장: 게임 모드 / 주제 설정
-  socket.on('setSettings', ({ mode, topic } = {}) => {
+  socket.on('setSettings', ({ mode, topic, password } = {}) => {
     if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return;
+    if (typeof password === 'string') {
+      const pw = cleanPassword(password);
+      if (pw !== room.password) {
+        addLog(room, pw ? (room.password ? '방 비밀번호가 변경되었습니다.' : '🔒 방에 비밀번호가 설정되었습니다.') : '🔓 방 비밀번호가 해제되었습니다.');
+        room.password = pw;
+      }
+    }
     if (mode === 'number' || mode === 'word') {
       if (mode !== room.mode) {
         room.mode = mode;
