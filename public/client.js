@@ -29,7 +29,7 @@ const getName = () => {
 };
 // ---------- 팝업 (비밀번호 입력 / 방 만들기) ----------
 let modalOk = null;
-function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', onOk }) {
+function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, onOk }) {
   $('modalTitle').textContent = title;
   $('modalDesc').textContent = desc;
   $('modalOk').textContent = okText;
@@ -37,7 +37,12 @@ function openModal({ title, desc = '', okText = '확인', placeholder = '', erro
   const inp = $('modalInput');
   inp.placeholder = placeholder;
   inp.value = value;
-  inp.type = $('modalShow').checked ? 'text' : 'password';
+  inp.maxLength = maxLength;
+  // plain: 일반 텍스트 입력 (방 코드) / 아니면 비밀번호 입력
+  inp.type = plain || $('modalShow').checked ? 'text' : 'password';
+  inp.autocapitalize = plain ? 'characters' : 'off';
+  $('modalShowRow').classList.toggle('hidden', plain);
+  inp.oninput = plain ? () => { inp.value = inp.value.toUpperCase(); } : null;
   modalOk = onOk;
   $('modal').classList.remove('hidden');
   setTimeout(() => inp.focus(), 50);
@@ -84,13 +89,85 @@ function tryJoin(target, password) {
   });
 }
 
-// 루트 1: 코드로 입장
-$('joinBtn').onclick = () => {
-  const code = $('codeInput').value.trim().toUpperCase();
-  if (!code) return toast('방 코드를 입력하세요.');
-  tryJoin({ code });
+// 루트 1: 방 찾기 화면의 「코드 입력」 → 코드로 바로 입장 (비밀번호 생략)
+function openCodeModal(prefill = '') {
+  openModal({
+    title: '코드로 입장',
+    desc: '방장에게 받은 5자리 방 코드를 입력하세요.',
+    placeholder: '방 코드 5자리',
+    okText: '입장',
+    value: prefill,
+    plain: true,
+    maxLength: 5,
+    onOk: (code) => {
+      code = code.trim().toUpperCase();
+      if (!code) return toast('방 코드를 입력하세요.');
+      tryJoin({ code });
+    },
+  });
+}
+$('codeEnterBtn').onclick = () => openCodeModal();
+
+// ---------- 환경 설정 / 패치노트 ----------
+const APP_VERSION = '1.0';
+const PATCH_NOTES = [
+  { version: '1.0', items: ['김바짝에 의해 만들어짐'] },
+];
+$('versionText').textContent = APP_VERSION;
+
+function openSheet(title, body) {
+  $('sheetTitle').textContent = title;
+  $('sheetBody').replaceChildren(body);
+  $('sheet').classList.remove('hidden');
+}
+$('sheetClose').onclick = () => $('sheet').classList.add('hidden');
+$('sheet').addEventListener('click', (e) => e.target === $('sheet') && $('sheet').classList.add('hidden'));
+
+$('patchBtn').onclick = () => {
+  const wrap = document.createElement('div');
+  for (const note of PATCH_NOTES) {
+    const sec = document.createElement('section');
+    sec.className = 'patch';
+    const h = document.createElement('h4');
+    h.textContent = `버전 ${note.version}`;
+    const ul = document.createElement('ul');
+    for (const it of note.items) {
+      const li = document.createElement('li');
+      li.textContent = it;
+      ul.appendChild(li);
+    }
+    sec.append(h, ul);
+    wrap.appendChild(sec);
+  }
+  openSheet('📝 패치노트', wrap);
 };
-$('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('joinBtn').click());
+
+$('settingsBtn').onclick = () => {
+  const wrap = document.createElement('div');
+  const items = [
+    ['effects', '터치·빙고 연출', '터치 반짝이, 빙고 색종이 등'],
+    ['vibrate', '진동', '빙고했을 때 짧은 진동 (지원 기기만)'],
+  ];
+  for (const [key, label, desc] of items) {
+    const row = document.createElement('label');
+    row.className = 'setting-row';
+    const text = document.createElement('div');
+    const t = document.createElement('div');
+    t.textContent = label;
+    const d = document.createElement('div');
+    d.className = 'muted';
+    d.textContent = desc;
+    text.append(t, d);
+    const sw = document.createElement('input');
+    sw.type = 'checkbox';
+    sw.className = 'switch';
+    sw.checked = settings[key];
+    sw.onchange = () => { settings[key] = sw.checked; saveSettings(); };
+    row.append(text, sw);
+    wrap.appendChild(row);
+  }
+  openSheet('⚙️ 환경 설정', wrap);
+};
 
 // ---------- 방 찾기 ----------
 let view = 'home'; // 방에 없을 때 보여줄 화면: 'home' | 'browse'
@@ -102,6 +179,10 @@ const openBrowse = () => {
   view = 'browse';
   socket.emit('browse');
   render();
+  if (inviteCode) {
+    openCodeModal(inviteCode);
+    inviteCode = '';
+  }
 };
 $('findBtn').onclick = openBrowse;
 $('browseBackBtn').onclick = () => { view = 'home'; render(); };
@@ -163,8 +244,8 @@ function renderBrowse() {
   }
 }
 
-const urlCode = new URLSearchParams(location.search).get('room');
-if (urlCode) $('codeInput').value = urlCode.toUpperCase();
+// 초대 링크(?room=코드)로 들어오면, 「방 찾기」를 눌렀을 때 코드 입력 창에 미리 채워줌
+let inviteCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 
 // ---------- 방 ----------
 $('leaveBtn').onclick = () => { clearSession(); socket.emit('leaveRoom'); };
@@ -286,14 +367,21 @@ socket.on('disconnect', (reason) => {
 });
 
 // ---------- 귀여운 연출 ----------
-const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// 환경 설정 (기기에 저장)
+const SETTINGS_KEY = 'bingoSettings';
+const settings = { effects: true, vibrate: true };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch {}
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
+// 연출을 끈 경우 또는 기기의 '동작 줄이기' 설정이 켜진 경우 연출 생략
+const sysReduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const noFx = () => sysReduceMotion || !settings.effects;
 const fxLayer = document.createElement('div');
 fxLayer.id = 'fx';
 document.body.appendChild(fxLayer);
 const FX_COLORS = ['#ff8fab', '#ffc94d', '#7bdff2', '#9be7b4', '#c3a6ff', '#ffa69e'];
 const FX_SHAPES = ['★', '♥', '●', '✦'];
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };
+const buzz = (p) => { if (!settings.vibrate) return; try { navigator.vibrate?.(p); } catch {} };
 
 function addFx(el, ms) {
   fxLayer.appendChild(el);
@@ -302,7 +390,7 @@ function addFx(el, ms) {
 
 // 터치한 자리에서 반짝이가 톡 터짐
 function burst(x, y, n = 7) {
-  if (reduceMotion) return;
+  if (noFx()) return;
   for (let i = 0; i < n; i++) {
     const s = document.createElement('span');
     s.className = 'fx-p';
@@ -322,7 +410,7 @@ function burst(x, y, n = 7) {
 
 // 젤리처럼 말랑하게 눌리는 효과
 function squish(el) {
-  if (reduceMotion) return;
+  if (noFx()) return;
   el.classList.remove('squish');
   void el.offsetWidth; // 애니메이션 재시작
   el.classList.add('squish');
@@ -345,7 +433,7 @@ function banner(text, kind = '') {
 
 // 색종이
 function confetti(n = 80) {
-  if (reduceMotion) return;
+  if (noFx()) return;
   for (let i = 0; i < n; i++) {
     const c = document.createElement('i');
     c.className = 'fx-confetti';
@@ -516,7 +604,7 @@ function render() {
       const marked = state.me.marked[idx];
       if (bingoCells.has(idx)) el.classList.add('bingo');
       else if (marked) el.classList.add('marked');
-      if (!reduceMotion) {
+      if (!noFx()) {
         if (waveDelay.has(idx)) {
           el.classList.add('wave');
           el.style.animationDelay = waveDelay.get(idx) + 's';

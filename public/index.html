@@ -22,11 +22,9 @@
           <button id="createBtn" class="primary big">방 만들기</button>
           <button id="findBtn" class="big">방 찾기</button>
         </div>
-        <div class="divider">또는 코드로 입장</div>
-        <div class="row">
-          <input id="codeInput" maxlength="5" placeholder="방 코드 5자리" autocapitalize="characters" autocomplete="off" />
-          <button id="joinBtn">입장</button>
-        </div>
+        <button id="settingsBtn" class="menu-btn">⚙️ 환경 설정</button>
+        <button id="patchBtn" class="menu-btn">📝 패치노트</button>
+        <div class="version">v<span id="versionText"></span></div>
       </div>
     </section>
 
@@ -35,8 +33,9 @@
       <header class="browse-head">
         <button id="browseBackBtn" class="ghost small">← 뒤로</button>
         <h2>방 찾기</h2>
-        <span id="browseCount" class="muted"></span>
+        <button id="codeEnterBtn" class="primary small">코드 입력</button>
       </header>
+      <div id="browseCount" class="muted browse-count"></div>
       <ul id="roomList" class="room-list"></ul>
       <div id="roomEmpty" class="empty hidden">
         열린 방이 없습니다.<br />
@@ -131,6 +130,14 @@
         <button type="submit" id="modalOk" class="primary"></button>
       </div>
     </form>
+  </div>
+  <!-- 정보 팝업: 환경 설정 / 패치노트 -->
+  <div id="sheet" class="modal-bg hidden">
+    <div class="modal">
+      <h3 id="sheetTitle"></h3>
+      <div id="sheetBody" class="sheet-body"></div>
+      <button id="sheetClose" class="primary">닫기</button>
+    </div>
   </div>
   <div id="toast" class="toast hidden"></div>
 
