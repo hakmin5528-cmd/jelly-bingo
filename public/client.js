@@ -60,7 +60,7 @@ $('createBtn').onclick = () => {
   if (!name) return;
   openModal({
     title: '방 만들기',
-    desc: '비밀번호를 걸려면 입력하세요. 비워두면 누구나 들어올 수 있습니다.',
+    desc: '비밀번호를 걸면 「방 찾기」로 들어오는 사람은 비밀번호를 입력해야 합니다. 방 코드를 아는 사람은 바로 들어올 수 있어요. (비워두면 누구나 입장)',
     placeholder: '비밀번호 (선택)',
     okText: '만들기',
     onOk: (password) => socket.emit('createRoom', { name, password }),

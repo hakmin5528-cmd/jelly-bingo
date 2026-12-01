@@ -381,7 +381,9 @@ io.on('connection', (socket) => {
     if (!target) return reject('방을 찾을 수 없습니다.');
     if (target.state !== 'lobby') return reject('이미 게임이 진행 중입니다.');
     if (target.players.length >= MAX_PLAYERS) return reject(`방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
-    if (target.password) {
+    // 비밀번호는 방 찾기 목록(roomId)으로 들어올 때만 확인.
+    // 코드는 목록에 공개되지 않으므로, 코드를 아는 사람은 초대받은 것으로 보고 바로 입장.
+    if (target.password && roomId) {
       if (password == null || password === '') return reject('비밀번호가 필요한 방입니다.', { needPassword: true });
       if (String(password).trim() !== target.password) {
         return reject('비밀번호가 틀렸습니다.', { needPassword: true, wrong: true });
