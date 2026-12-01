@@ -1,0 +1,133 @@
+:root {
+  --bg: #f4f5fb;
+  --card: #ffffff;
+  --text: #1d2033;
+  --muted: #6b7088;
+  --line: #e2e4ef;
+  --accent: #4f5bd5;
+  --accent-soft: #e6e8ff;
+  --marked: #ffcf4a;
+  --bingo: #ff7a59;
+  --ok: #2fb380;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+#app { max-width: 980px; margin: 0 auto; padding: 16px; }
+.hidden { display: none !important; }
+h1 { text-align: center; margin: 40px 0 8px; font-size: 2.4rem; }
+h3 { margin: 16px 0 8px; font-size: 0.95rem; color: var(--muted); }
+.sub { text-align: center; color: var(--muted); margin-bottom: 24px; }
+
+.card {
+  background: var(--card); border-radius: 16px; padding: 24px;
+  max-width: 380px; margin: 0 auto; box-shadow: 0 4px 20px rgba(0,0,0,.06);
+  display: flex; flex-direction: column; gap: 12px;
+}
+label { display: flex; flex-direction: column; gap: 6px; font-size: .9rem; color: var(--muted); }
+input {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  font-size: 1rem; width: 100%; background: #fff; color: var(--text);
+}
+button {
+  padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--text); font-size: .95rem; cursor: pointer; white-space: nowrap;
+}
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.ghost { background: transparent; }
+button.small { padding: 4px 10px; font-size: .8rem; }
+.row { display: flex; gap: 8px; }
+.divider { text-align: center; color: var(--muted); font-size: .85rem; }
+
+.room-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.code { font-size: 1.4rem; letter-spacing: 3px; color: var(--accent); margin: 0 6px; }
+.status {
+  background: var(--card); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px;
+  font-weight: 600; text-align: center;
+}
+.status.my-turn { background: var(--accent); color: #fff; }
+
+.layout { display: grid; grid-template-columns: 1fr 300px; gap: 20px; }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+
+.board {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  background: var(--card); padding: 12px; border-radius: 16px;
+  max-width: 520px; margin: 0 auto; box-shadow: 0 4px 20px rgba(0,0,0,.06);
+}
+.cell {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+  border-radius: 10px; background: var(--accent-soft); font-size: clamp(1rem, 4vw, 1.6rem);
+  font-weight: 700; user-select: none; transition: transform .1s, background .2s;
+}
+.cell.clickable { cursor: pointer; }
+.cell.clickable:hover { transform: scale(1.05); background: #d3d7ff; }
+.cell.marked { background: var(--marked); }
+.cell.bingo { background: var(--bingo); color: #fff; }
+.cell.empty { background: #f0f0f5; color: var(--muted); }
+
+.controls { display: flex; gap: 8px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+.hint { text-align: center; margin-top: 12px; color: var(--muted); }
+
+.side { background: var(--card); border-radius: 16px; padding: 4px 16px 16px; }
+.players { list-style: none; padding: 0; margin: 0; }
+.players li {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 10px; border-radius: 8px; margin-bottom: 4px;
+}
+.players li.turn { background: var(--accent-soft); font-weight: 700; }
+.players li.done { color: var(--muted); }
+.players li.me .pname::after { content: " (나)"; color: var(--muted); font-weight: 400; }
+.badge { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--line); }
+.badge.win { background: var(--ok); color: #fff; }
+.badge.host { background: var(--marked); }
+.dots { letter-spacing: 2px; color: var(--bingo); }
+.called { display: flex; flex-wrap: wrap; gap: 4px; min-height: 24px; }
+.called span { background: var(--accent-soft); border-radius: 6px; padding: 2px 7px; font-size: .85rem; }
+.called span:last-child { background: var(--accent); color: #fff; }
+.log { height: 160px; overflow-y: auto; font-size: .85rem; color: var(--muted); margin-bottom: 8px; }
+.log div { padding: 2px 0; }
+
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  background: #1d2033; color: #fff; padding: 10px 18px; border-radius: 10px; font-size: .9rem;
+}
+
+/* ---------- 모드 설정 / 주제 모드 ---------- */
+.settings {
+  background: var(--card); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px;
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+}
+.seg { display: flex; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 10px 0 0 10px; }
+.seg button:last-child { border-radius: 0 10px 10px 0; border-left: none; }
+.seg button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.topic-row { flex: 1; min-width: 240px; }
+.topic-banner {
+  text-align: center; font-size: 1.1rem; margin-bottom: 10px; color: var(--muted);
+}
+.topic-banner strong { color: var(--text); font-size: 1.3rem; }
+
+.board.words .cell {
+  font-size: clamp(.7rem, 2.2vw, 1rem); padding: 4px; text-align: center;
+  word-break: keep-all; overflow-wrap: anywhere; line-height: 1.2;
+}
+.board.editor input {
+  aspect-ratio: 1; padding: 4px; text-align: center; font-size: clamp(.7rem, 2.2vw, .95rem);
+  border-radius: 10px; background: var(--accent-soft); border: 2px solid transparent;
+}
+.board.editor input:focus { outline: none; border-color: var(--accent); background: #fff; }
+.board.editor input.dup { border-color: var(--bingo); background: #ffe6df; }
+.bulk { max-width: 520px; margin: 12px auto 0; color: var(--muted); font-size: .9rem; }
+.bulk summary { cursor: pointer; }
+.bulk textarea {
+  width: 100%; margin: 8px 0; padding: 10px; border-radius: 10px; border: 1px solid var(--line);
+  font: inherit; color: var(--text); resize: vertical;
+}

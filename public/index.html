@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>온라인 빙고</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="app">
+    <!-- 홈 -->
+    <section id="home" class="screen">
+      <h1>5×5 빙고</h1>
+      <p class="sub">3줄을 먼저 완성하면 승리! 마지막 1명이 남을 때까지 진행됩니다.</p>
+      <div class="card">
+        <label>닉네임<input id="nameInput" maxlength="12" placeholder="닉네임 입력" /></label>
+        <button id="createBtn" class="primary">방 만들기</button>
+        <div class="divider">또는</div>
+        <div class="row">
+          <input id="codeInput" maxlength="5" placeholder="방 코드" />
+          <button id="joinBtn">참여하기</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 대기실 / 게임 -->
+    <section id="room" class="screen hidden">
+      <header class="room-head">
+        <div>방 코드 <strong id="roomCode" class="code"></strong>
+          <button id="copyBtn" class="ghost small">복사</button></div>
+        <button id="leaveBtn" class="ghost small">나가기</button>
+      </header>
+
+      <!-- 방장 설정 (대기실) -->
+      <div id="settings" class="settings">
+        <div class="seg">
+          <button data-mode="number">숫자 모드</button>
+          <button data-mode="word">주제 모드</button>
+        </div>
+        <div id="topicRow" class="row topic-row">
+          <input id="topicInput" maxlength="20" placeholder="주제 입력 (예: 영화)" />
+          <button id="topicBtn">주제 설정</button>
+        </div>
+      </div>
+
+      <div id="topicBanner" class="topic-banner hidden"></div>
+      <div id="status" class="status"></div>
+
+      <div class="layout">
+        <div class="board-wrap">
+          <!-- 게임 보드 -->
+          <div id="board" class="board"></div>
+
+          <!-- 주제 모드 단어 입력 -->
+          <div id="wordEditor" class="hidden">
+            <div id="wordGrid" class="board editor"></div>
+            <details class="bulk">
+              <summary>한 번에 입력하기</summary>
+              <textarea id="bulkInput" rows="5" placeholder="줄바꿈 또는 쉼표(,)로 구분해서 25개 입력&#10;예) 괴물, 살인의 추억, 기생충, ..."></textarea>
+              <button id="bulkBtn" class="small">칸에 채우기</button>
+            </details>
+            <div class="controls">
+              <button id="submitWordsBtn" class="primary">작성 완료</button>
+            </div>
+          </div>
+
+          <div id="lobbyControls" class="controls">
+            <button id="shuffleBtn">보드 섞기</button>
+            <button id="editBtn">직접 배치</button>
+            <button id="editWordsBtn">단어 수정</button>
+            <button id="startBtn" class="primary">게임 시작</button>
+          </div>
+          <div id="editHint" class="hint hidden">칸을 1번부터 25번까지 순서대로 클릭하세요. <button id="cancelEditBtn" class="ghost small">취소</button></div>
+          <div id="endControls" class="controls hidden">
+            <button id="lobbyBtn" class="primary">다시 하기 (대기실로)</button>
+          </div>
+        </div>
+
+        <aside class="side">
+          <h3>플레이어</h3>
+          <ul id="playerList" class="players"></ul>
+          <h3>호출된 항목</h3>
+          <div id="calledList" class="called"></div>
+          <h3>로그</h3>
+          <div id="log" class="log"></div>
+          <form id="chatForm" class="row">
+            <input id="chatInput" maxlength="100" placeholder="채팅" />
+            <button>전송</button>
+          </form>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>

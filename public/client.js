@@ -1,0 +1,284 @@
+const socket = io();
+const $ = (id) => document.getElementById(id);
+
+let state = null;
+let editing = null; // 숫자 모드 직접 배치 중인 보드 (빈칸은 null)
+let wordEditing = false; // 주제 모드 단어 작성 중
+let wordGridBuilt = false;
+let timerHandle = null;
+
+// 서버와 같은 규칙: 띄어쓰기·대소문자 무시
+const norm = (v) => String(v).normalize('NFC').replace(/\s+/g, '').toLowerCase();
+
+// ---------- 홈 ----------
+$('nameInput').value = localStorage.getItem('bingoName') || '';
+const getName = () => {
+  const name = $('nameInput').value.trim();
+  if (!name) { toast('닉네임을 입력하세요.'); return null; }
+  localStorage.setItem('bingoName', name);
+  return name;
+};
+$('createBtn').onclick = () => {
+  const name = getName();
+  if (name) socket.emit('createRoom', { name });
+};
+$('joinBtn').onclick = () => {
+  const name = getName();
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (!name) return;
+  if (!code) return toast('방 코드를 입력하세요.');
+  socket.emit('joinRoom', { code, name });
+};
+$('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('joinBtn').click());
+
+const urlCode = new URLSearchParams(location.search).get('room');
+if (urlCode) $('codeInput').value = urlCode.toUpperCase();
+
+// ---------- 방 ----------
+$('leaveBtn').onclick = () => socket.emit('leaveRoom');
+$('copyBtn').onclick = () => {
+  const link = `${location.origin}${location.pathname}?room=${state.code}`;
+  navigator.clipboard?.writeText(link).then(() => toast('초대 링크를 복사했습니다.'), () => toast(state.code));
+};
+$('shuffleBtn').onclick = () => socket.emit('shuffleBoard');
+$('startBtn').onclick = () => socket.emit('startGame');
+$('lobbyBtn').onclick = () => socket.emit('backToLobby');
+$('editBtn').onclick = () => { editing = Array(25).fill(null); render(); };
+$('cancelEditBtn').onclick = () => { editing = null; render(); };
+$('editWordsBtn').onclick = () => { wordEditing = true; wordGridBuilt = false; render(); };
+$('chatForm').onsubmit = (e) => {
+  e.preventDefault();
+  const t = $('chatInput').value.trim();
+  if (t) socket.emit('chat', t);
+  $('chatInput').value = '';
+};
+
+// 방장 설정
+document.querySelectorAll('.seg button').forEach((b) => {
+  b.onclick = () => socket.emit('setSettings', { mode: b.dataset.mode });
+});
+$('topicBtn').onclick = () => socket.emit('setSettings', { topic: $('topicInput').value });
+$('topicInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('topicBtn').click());
+
+// 단어 입력
+function wordInputs() {
+  return [...$('wordGrid').querySelectorAll('input')];
+}
+function buildWordGrid(words) {
+  const grid = $('wordGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < 25; i++) {
+    const inp = document.createElement('input');
+    inp.maxLength = 20;
+    inp.placeholder = String(i + 1);
+    inp.value = words?.[i] ?? '';
+    inp.addEventListener('input', markDuplicates);
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); wordInputs()[i + 1]?.focus(); }
+    });
+    grid.appendChild(inp);
+  }
+  markDuplicates();
+  wordGridBuilt = true;
+}
+function markDuplicates() {
+  const inputs = wordInputs();
+  const count = new Map();
+  inputs.forEach((i) => { const k = norm(i.value); if (k) count.set(k, (count.get(k) || 0) + 1); });
+  inputs.forEach((i) => i.classList.toggle('dup', count.get(norm(i.value)) > 1));
+}
+$('bulkBtn').onclick = () => {
+  const items = $('bulkInput').value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+  const inputs = wordInputs();
+  inputs.forEach((inp, i) => { if (items[i] !== undefined) inp.value = items[i]; });
+  markDuplicates();
+  toast(`${Math.min(items.length, 25)}개를 채웠습니다.${items.length > 25 ? ' (25개 초과분은 무시)' : ''}`);
+};
+$('submitWordsBtn').onclick = () => socket.emit('setBoard', wordInputs().map((i) => i.value));
+
+socket.on('state', (s) => {
+  const prev = state;
+  if (s.state !== 'lobby') { editing = null; wordEditing = false; }
+  // 주제 모드로 바뀌었거나 보드가 비어 있으면 작성 화면 열기
+  if (s.state === 'lobby' && s.mode === 'word' && !s.me.board) wordEditing = true;
+  // 제출이 받아들여지면 작성 화면 닫기
+  if (wordEditing && s.me.board && prev && JSON.stringify(prev.me.board) !== JSON.stringify(s.me.board)) {
+    wordEditing = false;
+  }
+  if (s.mode !== 'word') wordEditing = false;
+  if (!wordEditing) wordGridBuilt = false;
+  state = s;
+  render();
+});
+socket.on('left', () => { state = null; editing = null; wordEditing = false; wordGridBuilt = false; render(); });
+socket.on('errorMsg', toast);
+socket.on('disconnect', () => {
+  if (state) toast('서버와 연결이 끊어졌습니다.');
+  state = null;
+  render();
+});
+
+// ---------- 렌더링 ----------
+function render() {
+  $('home').classList.toggle('hidden', !!state);
+  $('room').classList.toggle('hidden', !state);
+  if (!state) return;
+
+  const me = state.players.find((p) => p.id === socket.id);
+  const isHost = state.hostId === socket.id;
+  const myTurn = state.turnPlayerId === socket.id;
+  const inLobby = state.state === 'lobby';
+  const wordMode = state.mode === 'word';
+
+  $('roomCode').textContent = state.code;
+
+  // 설정 영역 (대기실에서만, 방장만 수정 가능)
+  $('settings').classList.toggle('hidden', !inLobby || !isHost);
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
+  $('topicRow').classList.toggle('hidden', !wordMode);
+  if (document.activeElement !== $('topicInput')) $('topicInput').value = state.topic;
+
+  const banner = $('topicBanner');
+  banner.classList.toggle('hidden', !wordMode);
+  banner.innerHTML = '';
+  if (wordMode) {
+    banner.append('주제: ');
+    const b = document.createElement('strong');
+    b.textContent = state.topic || '(방장이 정하는 중)';
+    banner.append(b);
+  }
+
+  // 상태 메시지
+  const status = $('status');
+  status.classList.toggle('my-turn', myTurn);
+  clearInterval(timerHandle);
+  if (inLobby) {
+    const readyCnt = state.players.filter((p) => p.ready).length;
+    if (wordMode && wordEditing) status.textContent = '주제에 맞는 단어 25개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)';
+    else if (isHost) status.textContent = wordMode
+      ? `작성 완료 ${readyCnt}/${state.players.length}명 — 모두 완료하면 시작할 수 있습니다.`
+      : `참가자를 기다리는 중 (${state.players.length}명) — 2명 이상이면 시작할 수 있습니다.`;
+    else status.textContent = wordMode ? `작성 완료! 다른 플레이어를 기다리는 중 (${readyCnt}/${state.players.length})` : '방장이 게임을 시작하기를 기다리는 중...';
+  } else if (state.state === 'playing') {
+    const turnP = state.players.find((p) => p.id === state.turnPlayerId);
+    const what = wordMode ? '단어' : '숫자';
+    const update = () => {
+      const left = Math.max(0, Math.ceil((state.turnEndsAt - Date.now()) / 1000));
+      if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
+      else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
+    };
+    update();
+    timerHandle = setInterval(update, 250);
+  } else {
+    const ranked = [...state.players].sort((a, b) => a.rank - b.rank);
+    status.textContent = '🏁 게임 종료 — ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
+  }
+
+  // 단어 작성 화면
+  const showWordEditor = inLobby && wordMode && wordEditing;
+  $('wordEditor').classList.toggle('hidden', !showWordEditor);
+  if (showWordEditor && !wordGridBuilt) buildWordGrid(state.me.board);
+
+  // 보드
+  const board = $('board');
+  board.classList.toggle('hidden', showWordEditor || (!editing && !state.me.board));
+  board.classList.toggle('words', wordMode);
+  board.innerHTML = '';
+  const bingoCells = new Set((state.me?.completed || []).flat());
+  const cells = editing || state.me.board || [];
+  cells.forEach((value, idx) => {
+    const el = document.createElement('div');
+    el.className = 'cell';
+    if (editing) {
+      el.textContent = value ?? '';
+      if (value == null) {
+        el.classList.add('clickable', 'empty');
+        el.onclick = () => placeNumber(idx);
+      }
+    } else {
+      el.textContent = value;
+      const marked = state.me.marked[idx];
+      if (bingoCells.has(idx)) el.classList.add('bingo');
+      else if (marked) el.classList.add('marked');
+      if (myTurn && !marked) {
+        el.classList.add('clickable');
+        el.onclick = () => socket.emit('call', value);
+      }
+    }
+    board.appendChild(el);
+  });
+
+  // 컨트롤
+  $('lobbyControls').classList.toggle('hidden', !inLobby || !!editing || showWordEditor);
+  $('editBtn').classList.toggle('hidden', wordMode);
+  $('editWordsBtn').classList.toggle('hidden', !wordMode);
+  $('shuffleBtn').classList.toggle('hidden', wordMode && !state.me.board);
+  $('editHint').classList.toggle('hidden', !editing);
+  $('startBtn').classList.toggle('hidden', !isHost);
+  $('startBtn').disabled = state.players.length < 2 || (wordMode && (!state.topic || state.players.some((p) => !p.ready)));
+  $('endControls').classList.toggle('hidden', state.state !== 'ended' || !isHost);
+
+  // 플레이어 목록
+  const list = $('playerList');
+  list.innerHTML = '';
+  for (const p of state.players) {
+    const li = document.createElement('li');
+    if (p.id === state.turnPlayerId) li.classList.add('turn');
+    if (p.finished) li.classList.add('done');
+    if (p.id === socket.id) li.classList.add('me');
+    const name = document.createElement('span');
+    name.className = 'pname';
+    name.textContent = p.name;
+    const info = document.createElement('span');
+    let html = '';
+    if (p.id === state.hostId) html += '<span class="badge host">방장</span> ';
+    if (inLobby && wordMode) {
+      html += p.ready ? '<span class="badge win">완료</span>' : '<span class="badge">작성 중</span>';
+    } else if (!inLobby) {
+      html += p.rank
+        ? `<span class="badge win">${p.rank}등</span>`
+        : `<span class="dots">${'●'.repeat(Math.min(p.lines, state.linesToWin))}${'○'.repeat(Math.max(0, state.linesToWin - p.lines))}</span>`;
+    }
+    info.innerHTML = html;
+    li.append(name, info);
+    list.appendChild(li);
+  }
+
+  // 호출된 항목
+  const calledEl = $('calledList');
+  calledEl.innerHTML = '';
+  for (const v of state.called) {
+    const s = document.createElement('span');
+    s.textContent = v;
+    calledEl.appendChild(s);
+  }
+
+  // 로그
+  const log = $('log');
+  log.innerHTML = '';
+  for (const l of state.log) {
+    const d = document.createElement('div');
+    d.textContent = l.text;
+    log.appendChild(d);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function placeNumber(idx) {
+  const next = editing.filter((n) => n != null).length + 1;
+  editing[idx] = next;
+  if (next === 25) {
+    socket.emit('setBoard', editing);
+    editing = null;
+  }
+  render();
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 2500);
+}
