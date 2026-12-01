@@ -390,7 +390,6 @@ body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 �
 .fx-banner.claim { border-color: #ff9f1c; top: 30%; }
 
 /* ---------- 이모티콘: 작게, 왼쪽 아래에 쌓임 ---------- */
-.fx-sticker { display: none; }
 .sticker-feed {
   position: fixed; left: max(10px, calc(50% - 220px)); bottom: calc(100px + env(safe-area-inset-bottom));
   z-index: 45; display: flex; flex-direction: column; gap: 6px; pointer-events: none;

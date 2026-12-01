@@ -16,7 +16,7 @@ const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리�
 const MAX_LOG = 50;
 const MAX_PASSWORD_LEN = 20;
 const REACTIONS = ['um', 'gg', 'what', 'out', 'honey']; // public/stickers/<id>.webp
-const REACTION_COOLDOWN_MS = 30000; // 한 사람이 이모티콘을 보낼 수 있는 간격 (30초)
+const REACTION_COOLDOWN_MS = 10000; // 한 사람이 이모티콘을 보낼 수 있는 간격 (10초)
 const DEFAULT_RANGE = { min: 1, max: 50 }; // 숫자 모드 기본 범위
 const MAX_NUMBER = 999;
 

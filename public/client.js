@@ -598,20 +598,22 @@ document.querySelectorAll('#reactBar button').forEach((btn) => {
   };
 });
 
-// 받은 이모티콘: 화면 왼쪽 아래에 작게 쌓였다가 사라짐 (보드를 가리지 않도록)
+// 받은 이모티콘: 화면에 크게 뿅 튀어나왔다가 사라짐 (보낸 사람 이름표)
 socket.on('reaction', ({ id, from, name }) => {
-  const feed = $('stickerFeed');
-  const item = document.createElement('div');
-  item.className = 'feed-item' + (noFx() ? ' still' : '');
+  const box = document.createElement('div');
+  box.className = 'fx-sticker' + (noFx() ? ' still' : '');
+  // 여러 개가 겹치지 않게 위치를 조금씩 흩뿌림
+  box.style.left = 18 + Math.random() * 64 + '%';
+  box.style.top = 22 + Math.random() * 40 + '%';
+  box.style.setProperty('--tilt', (Math.random() * 16 - 8) + 'deg');
   const img = document.createElement('img');
   img.src = `stickers/${id}.webp`;
   img.alt = '';
-  const tag = document.createElement('span');
+  const tag = document.createElement('div');
+  tag.className = 'fx-sticker-name';
   tag.textContent = from === socket.id ? '나' : name;
-  item.append(img, tag);
-  feed.appendChild(item);
-  while (feed.children.length > 3) feed.firstChild.remove(); // 최대 3개까지만
-  setTimeout(() => item.remove(), 3500);
+  box.append(img, tag);
+  addFx(box, 2400);
 });
 
 // ---------- 렌더링 ----------
