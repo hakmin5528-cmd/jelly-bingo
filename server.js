@@ -17,6 +17,8 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 app.use(express.static(path.join(__dirname, 'public')));
+// 웹폰트를 외부 CDN 없이 직접 제공 (@fontsource 패키지)
+app.use('/fonts', express.static(path.join(__dirname, 'node_modules/@fontsource'), { maxAge: '30d' }));
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
@@ -104,6 +106,7 @@ function publicState(room, forId) {
     // 클라이언트 시계와 무관하도록 남은 시간(ms)으로 전달
     turnMsLeft: room.turnEndsAt ? Math.max(0, room.turnEndsAt - Date.now()) : null,
     linesToWin: LINES_TO_WIN,
+    maxPlayers: MAX_PLAYERS,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -129,6 +132,42 @@ function broadcast(room) {
   for (const p of room.players) {
     io.to(p.id).emit('state', publicState(room, p.id));
   }
+  notifyBrowse();
+}
+
+// ---------- 방 찾기 ----------
+function roomList() {
+  const order = { lobby: 0, playing: 1, ended: 2 };
+  return [...rooms.values()]
+    .map((r) => ({
+      code: r.code,
+      hostName: r.players.find((p) => p.id === r.hostId)?.name || '',
+      count: r.players.length,
+      max: MAX_PLAYERS,
+      state: r.state,
+      mode: r.mode,
+      topic: r.topic,
+    }))
+    .sort((a, b) => order[a.state] - order[b.state] || b.count - a.count);
+}
+
+function browseInfo() {
+  const list = roomList();
+  return {
+    rooms: list,
+    online: io.engine.clientsCount, // 현재 사이트 접속자 수
+    playing: list.reduce((n, r) => n + r.count, 0), // 방에 들어가 있는 사람 수
+  };
+}
+
+// 방 목록을 보고 있는 사람들에게 변경 사항 전달 (짧은 시간에 여러 번 바뀌면 한 번만)
+let browseTimer = null;
+function notifyBrowse() {
+  if (browseTimer) return;
+  browseTimer = setTimeout(() => {
+    browseTimer = null;
+    io.to('browse').emit('rooms', browseInfo());
+  }, 300);
 }
 
 function addLog(room, text) {
@@ -231,6 +270,7 @@ function removePlayer(room, socketId) {
   if (room.players.length === 0) {
     clearTurnTimer(room);
     rooms.delete(room.code);
+    notifyBrowse();
     return;
   }
   if (room.hostId === socketId) {
@@ -272,7 +312,20 @@ io.on('connection', (socket) => {
 
   const fail = (msg) => socket.emit('errorMsg', msg);
   const me = () => room && room.players.find((p) => p.id === socket.id);
-  const sendSession = (p) => socket.emit('session', { code: room.code, key: p.key });
+  const sendSession = (p) => {
+    socket.leave('browse');
+    socket.emit('session', { code: room.code, key: p.key });
+  };
+
+  notifyBrowse(); // 접속자 수 갱신
+
+  // 방 찾기 화면 구독 / 해제
+  socket.on('browse', () => {
+    if (room) return;
+    socket.join('browse');
+    socket.emit('rooms', browseInfo());
+  });
+  socket.on('unbrowse', () => socket.leave('browse'));
 
   // 방에 속한 상태에서만 실행되는 핸들러 (다른 창에 자리를 넘긴 소켓 등은 무시)
   const inRoom = (fn) => (...args) => {
@@ -344,6 +397,7 @@ io.on('connection', (socket) => {
     p.connected = true;
     if (target.hostId === oldId) target.hostId = socket.id;
     room = target;
+    socket.leave('browse');
     socket.join(room.code);
     addLog(room, `${p.name}님이 다시 연결되었습니다.`);
     reply({ ok: true });
@@ -475,6 +529,7 @@ io.on('connection', (socket) => {
 
   // 연결 끊김: 바로 내보내지 않고 일정 시간 자리를 유지
   socket.on('disconnect', () => {
+    notifyBrowse(); // 접속자 수 갱신
     const p = me();
     const r = room;
     room = null;

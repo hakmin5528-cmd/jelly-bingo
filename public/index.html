@@ -4,22 +4,43 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>온라인 빙고</title>
+  <link rel="stylesheet" href="/fonts/jua/index.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main id="app">
     <!-- 홈 -->
     <section id="home" class="screen">
-      <h1>5×5 빙고</h1>
-      <p class="sub">3줄을 먼저 완성하면 승리! 마지막 1명이 남을 때까지 진행됩니다.</p>
+      <div class="hero">
+        <h1>젤리 빙고</h1>
+        <p class="sub">3줄을 먼저 완성하면 승리!<br />마지막 1명이 남을 때까지 진행됩니다.</p>
+        <div class="online"><span class="dot"></span><span id="onlineText">접속 중...</span></div>
+      </div>
       <div class="card">
-        <label>닉네임<input id="nameInput" maxlength="12" placeholder="닉네임 입력" /></label>
-        <button id="createBtn" class="primary">방 만들기</button>
-        <div class="divider">또는</div>
-        <div class="row">
-          <input id="codeInput" maxlength="5" placeholder="방 코드" />
-          <button id="joinBtn">참여하기</button>
+        <label>닉네임<input id="nameInput" maxlength="12" placeholder="닉네임 입력" autocomplete="nickname" /></label>
+        <div class="row two">
+          <button id="createBtn" class="primary big">방 만들기</button>
+          <button id="findBtn" class="big">방 찾기</button>
         </div>
+        <div class="divider">또는 코드로 입장</div>
+        <div class="row">
+          <input id="codeInput" maxlength="5" placeholder="방 코드 5자리" autocapitalize="characters" autocomplete="off" />
+          <button id="joinBtn">입장</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 방 찾기 -->
+    <section id="browse" class="screen hidden">
+      <header class="browse-head">
+        <button id="browseBackBtn" class="ghost small">← 뒤로</button>
+        <h2>방 찾기</h2>
+        <span id="browseCount" class="muted"></span>
+      </header>
+      <ul id="roomList" class="room-list"></ul>
+      <div id="roomEmpty" class="empty hidden">
+        열린 방이 없습니다.<br />
+        <button id="emptyCreateBtn" class="primary">방 만들기</button>
       </div>
     </section>
 
@@ -27,7 +48,8 @@
     <section id="room" class="screen hidden">
       <header class="room-head">
         <div>방 코드 <strong id="roomCode" class="code"></strong>
-          <button id="copyBtn" class="ghost small">복사</button></div>
+          <button id="copyBtn" class="ghost small">복사</button>
+          <span id="memberCount" class="member-count"></span></div>
         <button id="leaveBtn" class="ghost small">나가기</button>
       </header>
 

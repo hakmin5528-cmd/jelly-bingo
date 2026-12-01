@@ -39,6 +39,73 @@ $('joinBtn').onclick = () => {
 };
 $('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('joinBtn').click());
 
+// ---------- 방 찾기 ----------
+let view = 'home'; // 방에 없을 때 보여줄 화면: 'home' | 'browse'
+let browseData = { rooms: [], online: 0, playing: 0 };
+
+const openBrowse = () => { view = 'browse'; socket.emit('browse'); render(); };
+$('findBtn').onclick = openBrowse;
+$('browseBackBtn').onclick = () => { view = 'home'; render(); };
+$('emptyCreateBtn').onclick = () => { view = 'home'; render(); $('createBtn').click(); };
+
+socket.on('rooms', (data) => {
+  browseData = data;
+  if (!state) render();
+});
+
+function joinFromList(code) {
+  const name = $('nameInput').value.trim();
+  if (!name) {
+    // 닉네임이 없으면 홈으로 돌아가 입력 받기 (코드는 미리 채워둠)
+    view = 'home';
+    $('codeInput').value = code;
+    render();
+    $('nameInput').focus();
+    return toast('닉네임을 먼저 입력하고 「입장」을 누르세요.');
+  }
+  localStorage.setItem('bingoName', name);
+  socket.emit('joinRoom', { code, name });
+}
+
+function renderBrowse() {
+  const { rooms, online, playing } = browseData;
+  $('onlineText').textContent = `현재 ${online}명 접속 중 · ${playing}명 게임 참여 중`;
+  $('browseCount').textContent = `${rooms.length}개 방`;
+  const list = $('roomList');
+  list.innerHTML = '';
+  $('roomEmpty').classList.toggle('hidden', rooms.length > 0);
+  for (const r of rooms) {
+    const full = r.count >= r.max;
+    const canJoin = r.state === 'lobby' && !full;
+    const li = document.createElement('li');
+    li.className = 'room-item' + (canJoin ? '' : ' disabled');
+
+    const main = document.createElement('div');
+    main.className = 'room-main';
+    const title = document.createElement('div');
+    title.className = 'room-title';
+    title.textContent = `${r.hostName || '이름 없음'}님의 방`;
+    const meta = document.createElement('div');
+    meta.className = 'room-meta';
+    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · 코드 ${r.code}`;
+    main.append(title, meta);
+
+    const side = document.createElement('div');
+    side.className = 'room-side';
+    const count = document.createElement('div');
+    count.className = 'room-count';
+    count.textContent = `${r.count}/${r.max}명`;
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (canJoin ? 'win' : '');
+    badge.textContent = r.state === 'playing' ? '게임 중' : r.state === 'ended' ? '결과 확인 중' : full ? '가득 참' : '참여 가능';
+    side.append(count, badge);
+
+    li.append(main, side);
+    if (canJoin) li.onclick = () => joinFromList(r.code);
+    list.appendChild(li);
+  }
+}
+
 const urlCode = new URLSearchParams(location.search).get('room');
 if (urlCode) $('codeInput').value = urlCode.toUpperCase();
 
@@ -128,6 +195,8 @@ socket.on('state', (s) => {
 const resetToHome = () => {
   clearSession();
   state = null; editing = null; wordEditing = false; wordGridBuilt = false; offline = false;
+  view = 'home';
+  socket.emit('browse'); // 홈에서도 접속자 수를 보여주기 위해 구독
   render();
 };
 socket.on('session', saveSession);
@@ -138,7 +207,7 @@ socket.on('errorMsg', toast);
 // 접속(재접속 포함) 시 저장된 세션이 있으면 원래 자리로 복귀
 socket.on('connect', () => {
   const sess = loadSession();
-  if (!sess) return;
+  if (!sess) return socket.emit('browse');
   socket.emit('resume', sess, (res) => {
     if (res?.ok) return;
     if (state) toast('게임에 다시 들어가지 못했습니다. (방이 끝났거나 시간이 지났습니다)');
@@ -154,9 +223,10 @@ socket.on('disconnect', (reason) => {
 
 // ---------- 렌더링 ----------
 function render() {
-  $('home').classList.toggle('hidden', !!state);
+  $('home').classList.toggle('hidden', !!state || view !== 'home');
+  $('browse').classList.toggle('hidden', !!state || view !== 'browse');
   $('room').classList.toggle('hidden', !state);
-  if (!state) return;
+  if (!state) return renderBrowse();
 
   const me = state.players.find((p) => p.id === socket.id);
   const isHost = state.hostId === socket.id;
@@ -165,6 +235,7 @@ function render() {
   const wordMode = state.mode === 'word';
 
   $('roomCode').textContent = state.code;
+  $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명`;
 
   // 설정 영역 (대기실에서만, 방장만 수정 가능)
   $('settings').classList.toggle('hidden', !inLobby || !isHost);
