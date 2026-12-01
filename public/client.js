@@ -127,8 +127,18 @@ function openCodeModal(prefill = '') {
 $('codeEnterBtn').onclick = () => openCodeModal();
 
 // ---------- 환경 설정 / 패치노트 ----------
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
+// 최신 버전이 위로
 const PATCH_NOTES = [
+  {
+    version: '1.1',
+    items: [
+      '숫자 빙고: 방장이 숫자 범위 설정, 참여자는 숫자를 직접 정해 준비',
+      '빙고는 다 찬 줄을 터치해야 인정 (공동 순위 없음, 3빙고 먼저 선언한 사람이 1등)',
+      '방 만들 때 차례 시간 설정 (기본 10초, 5~30초)',
+      '이모티콘 10초에 한 번 사용 가능',
+    ],
+  },
   { version: '1.0', items: ['김바짝에 의해 만들어짐'] },
 ];
 $('versionText').textContent = APP_VERSION;
