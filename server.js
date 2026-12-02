@@ -3,7 +3,6 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
-const ai = require('./ai');
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;
@@ -29,7 +28,6 @@ const MAX_NUMBER = 999;
 const RESULT_SECONDS = 5; // 게임 종료 후 결과를 보여주는 시간 (이후 대기실로 자동 복귀)
 const LOBBY_CHAT_MAX = 50; // 방 밖(홈) 채팅 보관 개수
 const CHAT_INTERVAL_MS = 700; // 채팅 도배 방지 간격
-const AI_COOLDOWN_MS = 5000; // AI 추천 요청 간격 (한 사람당)
 
 const app = express();
 const server = http.createServer(app);
@@ -156,7 +154,6 @@ function publicState(room, forId) {
     resultMsLeft: room.resultEndsAt ? Math.max(0, room.resultEndsAt - Date.now()) : null,
     linesToWin: room.winLines,
     maxPlayers: MAX_PLAYERS,
-    aiEnabled: ai.enabled(),
     spectating,
     spectators: room.spectators.map((s) => ({ id: s.id, name: s.name })),
     players: room.players.map((p) => ({
@@ -705,26 +702,6 @@ io.on('connection', (socket) => {
     reply({ ok: true, words: shuffle([...pool.values()]) });
   }));
 
-  // 주제 모드: AI 로 주제에 맞는 단어 추천받기
-  let lastAiAt = 0;
-  socket.on('aiSuggest', inRoom(async (_, ack) => {
-    const reply = ackOf(ack);
-    if (room.mode !== 'word' || room.state !== 'lobby') return reply({ ok: false });
-    if (!ai.enabled()) return reply({ ok: false, error: 'AI 추천이 아직 설정되지 않았어요. (서버에 API 키 필요)' });
-    if (!room.topic) return reply({ ok: false, error: '방장이 주제를 먼저 정해야 해요.' });
-    const now = Date.now();
-    if (now - lastAiAt < AI_COOLDOWN_MS) return reply({ ok: false, error: '잠시 후 다시 눌러주세요.' });
-    lastAiAt = now;
-    try {
-      const words = await ai.suggest(room.topic, room.size * room.size);
-      if (!words.length) return reply({ ok: false, error: 'AI가 단어를 찾지 못했어요. 주제를 바꿔보세요.' });
-      reply({ ok: true, words: shuffle(words) });
-    } catch (e) {
-      console.error('AI suggest failed:', e?.status ?? '', e?.message ?? e);
-      reply({ ok: false, error: e?.message === 'refused' ? '이 주제로는 AI 추천을 할 수 없어요.' : 'AI 추천에 실패했어요. 잠시 후 다시 시도해 주세요.' });
-    }
-  }));
-
   socket.on('startGame', () => {
     if (!room || !me()) return;
     if (room.hostId !== socket.id) return fail('방장만 시작할 수 있습니다.');
@@ -833,5 +810,5 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Bingo server running on http://localhost:${PORT}${ai.enabled() ? ' (AI 추천 사용 가능)' : ''}`);
+  console.log(`Bingo server running on http://localhost:${PORT}`);
 });

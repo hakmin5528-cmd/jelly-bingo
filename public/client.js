@@ -461,19 +461,6 @@ function fillEmpty(words) {
   return filled;
 }
 const emptyCount = () => wordInputs().filter((i) => !i.value.trim()).length;
-$('aiFillBtn').onclick = () => {
-  if (!emptyCount()) return toast('빈 칸이 없어요.');
-  const btn = $('aiFillBtn');
-  btn.disabled = true;
-  btn.textContent = '🤖 추천 받는 중...';
-  socket.emit('aiSuggest', null, (res) => {
-    btn.disabled = false;
-    btn.textContent = '🤖 AI로 빈 칸 채우기';
-    if (!res?.ok) return toast(res?.error || 'AI 추천에 실패했어요.');
-    const n = fillEmpty(res.words);
-    toast(n ? `AI가 ${n}칸을 채웠어요. 마음에 안 들면 고쳐 쓰세요!` : '새로 넣을 단어가 없어요. 다시 눌러보세요.');
-  });
-};
 $('borrowBtn').onclick = () => {
   if (!emptyCount()) return toast('빈 칸이 없어요.');
   socket.emit('borrowWords', null, (res) => {
@@ -835,8 +822,6 @@ function render() {
   const showWordEditor = inLobby && wordEditing;
   $('wordEditor').classList.toggle('hidden', !showWordEditor);
   $('randomFillBtn').classList.toggle('hidden', wordMode);
-  $('aiFillBtn').classList.toggle('hidden', !wordMode);
-  $('aiFillBtn').title = state.aiEnabled ? '' : 'AI 추천이 아직 설정되지 않았어요';
   $('borrowBtn').classList.toggle('hidden', !wordMode);
   $('bulkInput').placeholder = wordMode
     ? `줄바꿈 또는 쉼표(,)로 구분해서 ${cellCount()}개 입력\n예) 괴물, 살인의 추억, 기생충, ...`
