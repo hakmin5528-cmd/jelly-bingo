@@ -251,8 +251,9 @@ function notifyBrowse() {
   }, 300);
 }
 
-function addLog(room, text) {
-  room.log.push({ t: Date.now(), text });
+// extra: 채팅·이모티콘은 말풍선으로 그리도록 누가 보냈는지 함께 기록 ({ chat: { from, name, msg } } / { sticker: { from, name, id } })
+function addLog(room, text, extra) {
+  room.log.push({ t: Date.now(), text, ...(extra || {}) });
   if (room.log.length > MAX_LOG) room.log.splice(0, room.log.length - MAX_LOG);
 }
 
@@ -371,7 +372,7 @@ function checkWinners(room) {
 function doCall(room, value) {
   const caller = room.players[room.turnIndex];
   room.called.push(value);
-  addLog(room, `${caller.name}: ${value}`);
+  addLog(room, `${caller.name}: ${value}`, { call: true });
   if (!checkWinners(room)) nextTurn(room);
   broadcast(room);
 }
@@ -924,7 +925,8 @@ io.on('connection', (socket) => {
     if (!t) return reply({ ok: false });
     if (!chatAllowed()) return reply({ ok: false, error: SLOW_DOWN });
     reply({ ok: true });
-    addLog(room, p ? `💬 ${p.name}: ${t}` : `💬 (관전자) ${s.name}: ${t}`);
+    const who = p ? p.name : `(관전자) ${s.name}`;
+    addLog(room, `💬 ${who}: ${t}`, { chat: { from: socket.id, name: who, msg: t } });
     broadcast(room);
   });
 
@@ -940,7 +942,11 @@ io.on('connection', (socket) => {
     const wait = cooldownMs - (now - lastReactionAt);
     if (wait > 0) return reply({ ok: false, waitMs: wait });
     lastReactionAt = now;
-    io.to(room.code).emit('reaction', { id, from: socket.id, name: p ? p.name : `(관전자) ${s.name}` });
+    const who = p ? p.name : `(관전자) ${s.name}`;
+    io.to(room.code).emit('reaction', { id, from: socket.id, name: who });
+    // 채팅에도 이모티콘으로 남김
+    addLog(room, `${who}: (이모티콘)`, { sticker: { from: socket.id, name: who, id } });
+    broadcast(room);
     reply({ ok: true, waitMs: cooldownMs });
   });
 

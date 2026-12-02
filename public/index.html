@@ -122,7 +122,7 @@
       </details>
 
       <div id="specBar" class="spec-bar hidden">
-        <span>👀 관전 중이에요. 채팅은 <b>(관전자)</b>로 표시돼요.</span>
+        <span>관전 중이에요. 채팅은 <b>(관전자)</b>로 표시돼요.</span>
         <button id="joinPlayBtn" class="primary small">게임 참가하기</button>
       </div>
       <div id="topicBanner" class="topic-banner hidden"></div>
@@ -131,24 +131,22 @@
       <div class="layout">
         <div class="board-wrap">
           <!-- 게임 보드 -->
-          <div id="board" class="board"></div>
+          <div class="stage"><div id="board" class="board"></div></div>
 
           <!-- 보드 작성 (숫자·주제 공통) -->
           <div id="wordEditor" class="hidden">
-            <div id="wordGrid" class="board editor"></div>
-            <div class="controls">
-              <button id="randomFillBtn">🎲 빈 칸 랜덤 채우기</button>
-              <button id="borrowBtn">👥 다른 사람 단어 가져오기</button>
+            <div class="stage"><div id="wordGrid" class="board editor"></div></div>
+            <div class="controls edit-controls">
+              <button id="randomFillBtn">랜덤 채우기</button>
+              <button id="borrowBtn">단어 가져오기</button>
               <button id="clearFillBtn" class="ghost">모두 지우기</button>
+              <button id="submitWordsBtn" class="primary">작성 완료</button>
             </div>
             <details class="bulk">
               <summary>한 번에 입력하기</summary>
-              <textarea id="bulkInput" rows="5" placeholder=""></textarea>
+              <textarea id="bulkInput" rows="4" placeholder=""></textarea>
               <button id="bulkBtn" class="small">칸에 채우기</button>
             </details>
-            <div class="controls">
-              <button id="submitWordsBtn" class="primary">작성 완료</button>
-            </div>
           </div>
 
           <div id="lobbyControls" class="controls">
@@ -169,29 +167,45 @@
         </div>
 
         <aside class="side">
-          <h3>플레이어</h3>
-          <ul id="playerList" class="players"></ul>
-          <h3>호출된 항목</h3>
-          <div id="calledList" class="called"></div>
-          <h3>로그</h3>
-          <div id="log" class="log"></div>
-          <form id="chatForm" class="row">
-            <input id="chatInput" maxlength="100" placeholder="채팅" />
-            <button>전송</button>
-          </form>
+          <!-- 플레이어: 휴대폰에선 「플레이어」 탭을 누르면 게임 화면 위로 올라옴 -->
+          <section id="playersBox" class="pane players-pane">
+            <div class="pane-head"><h3>플레이어 <small id="playersCount" class="muted"></small></h3><button type="button" class="small pane-close" data-tab="game">게임으로</button></div>
+            <div class="pane-body">
+              <ul id="playerList" class="players"></ul>
+              <h3 class="called-title">호출된 항목 <small id="calledCount" class="muted"></small></h3>
+              <div id="calledList" class="called"></div>
+            </div>
+          </section>
+          <!-- 채팅: 휴대폰 「게임」 탭에선 보드 아래 최근 몇 줄, 「채팅」 탭에선 게임 화면 위로 올라옴 -->
+          <section id="chatBox" class="pane chat-pane">
+            <div class="pane-head"><h3>채팅</h3><button type="button" class="small pane-close" data-tab="game">게임으로</button></div>
+            <div id="log" class="log chat-log"></div>
+            <form id="chatForm" class="chat-dock">
+              <button type="button" id="emojiToggle" class="emoji-toggle">이모티콘</button>
+              <input id="chatInput" maxlength="100" placeholder="메시지 입력" autocomplete="off" />
+              <button class="primary">전송</button>
+            </form>
+            <div id="emojiTray" class="emoji-tray hidden">
+              <nav id="reactBar" class="react-bar" aria-label="이모티콘">
+            <div id="reactCooldown" class="react-cooldown hidden"></div>
+            <button data-react="um" title="엄...."><img src="stickers/um.webp" alt="엄...." /></button>
+            <button data-react="gg" title="쥐쥐이야"><img src="stickers/gg.webp" alt="쥐쥐이야" /></button>
+            <button data-react="what" title="예에?"><img src="stickers/what.webp" alt="예에?" /></button>
+            <button data-react="out" title="넌 나가라~"><img src="stickers/out.webp" alt="넌 나가라~" /></button>
+            <button data-react="honey" title="개꿀쌉야르인 상황"><img src="stickers/honey.webp" alt="개꿀쌉야르인 상황" /></button>
+              </nav>
+              <div id="emojiNote" class="emoji-note"></div>
+            </div>
+          </section>
         </aside>
       </div>
+      <nav id="roomTabs" class="room-tabs" aria-label="화면 전환">
+        <button type="button" data-tab="game" class="on">게임</button>
+        <button type="button" data-tab="players">플레이어</button>
+        <button type="button" data-tab="chat">채팅<span id="chatUnread" class="unread hidden"></span></button>
+      </nav>
     </section>
   </main>
-  <!-- 빠른 반응 스티커 (방 안에서만 표시) -->
-  <nav id="reactBar" class="react-bar hidden" aria-label="빠른 반응">
-    <div id="reactCooldown" class="react-cooldown hidden"></div>
-    <button data-react="um" title="엄...."><img src="stickers/um.webp" alt="엄...." /></button>
-    <button data-react="gg" title="쥐쥐이야"><img src="stickers/gg.webp" alt="쥐쥐이야" /></button>
-    <button data-react="what" title="예에?"><img src="stickers/what.webp" alt="예에?" /></button>
-    <button data-react="out" title="넌 나가라~"><img src="stickers/out.webp" alt="넌 나가라~" /></button>
-    <button data-react="honey" title="개꿀쌉야르인 상황"><img src="stickers/honey.webp" alt="개꿀쌉야르인 상황" /></button>
-  </nav>
 
   <!-- 공용 팝업: 방 만들기(비밀번호 선택) / 비밀번호 입력 -->
   <div id="modal" class="modal-bg hidden">

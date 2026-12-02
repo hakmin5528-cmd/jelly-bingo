@@ -505,6 +505,84 @@ $('chatForm').onsubmit = (e) => {
   });
 };
 
+// ---------- 방 안 화면 탭 (휴대폰): 게임 / 플레이어 / 채팅 ----------
+// 플레이어·채팅은 게임 화면 위로 올라오고, 위쪽 상태 줄(내 차례)은 항상 보임
+let roomTab = 'game';
+let seenChat = 0; // 플레이어 탭에 있는 동안 쌓인 새 채팅 수 계산용
+function chatCount() { return (state?.log || []).filter((l) => l.chat || l.sticker).length; }
+function setTab(tab) {
+  roomTab = tab;
+  const room = $('room');
+  room.classList.toggle('tab-players', tab === 'players');
+  room.classList.toggle('tab-chat', tab === 'chat');
+  document.querySelectorAll('#roomTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  if (tab !== 'chat') closeEmoji();
+  seenChat = chatCount();
+  updateUnread();
+  if (tab === 'chat' || tab === 'game') scrollChat();
+}
+function updateUnread() {
+  const n = roomTab === 'players' ? Math.max(0, chatCount() - seenChat) : 0;
+  if (roomTab !== 'players') seenChat = chatCount();
+  $('chatUnread').textContent = n > 9 ? '9+' : n;
+  $('chatUnread').classList.toggle('hidden', !n);
+}
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+// 상태 줄을 누르면 게임으로 (다른 탭에서 내 차례가 됐을 때)
+$('status').onclick = () => { if (roomTab !== 'game') setTab('game'); };
+
+// 이모티콘: 채팅 입력줄 아래에서 열림. 게임 탭에서 누르면 채팅 탭으로 가서 열림
+function closeEmoji() { $('emojiTray').classList.add('hidden'); $('emojiToggle').classList.remove('on'); }
+$('emojiToggle').onclick = () => {
+  const open = $('emojiTray').classList.contains('hidden');
+  if (open && roomTab === 'game' && matchMedia('(max-width: 760px)').matches) setTab('chat');
+  $('emojiTray').classList.toggle('hidden', !open);
+  $('emojiToggle').classList.toggle('on', open);
+  scrollChat();
+};
+
+const scrollChat = () => requestAnimationFrame(() => { const l = $('log'); l.scrollTop = l.scrollHeight; });
+let chatKey = '';
+function renderChatLog() {
+  const list = state.log;
+  const key = `${list.length}|${list[list.length - 1]?.t || 0}`;
+  if (key === chatKey) return;
+  chatKey = key;
+  const log = $('log');
+  log.innerHTML = '';
+  for (const l of list) {
+    if (l.call) continue; // 숫자·단어 호출은 「플레이어」 탭의 호출된 항목에서
+    const c = l.chat || l.sticker;
+    const d = document.createElement('div');
+    if (!c) {
+      d.className = 'note';
+      d.textContent = l.text.replace(/^[^\p{L}\p{N}(]+\s*/u, ''); // 앞의 그림 문자 빼고 글자만
+    } else {
+      const mine = c.from === socket.id;
+      d.className = 'msg' + (mine ? ' me' : '');
+      const who = document.createElement('div');
+      who.className = 'who';
+      who.textContent = mine ? '나' : c.name;
+      d.appendChild(who);
+      if (l.sticker) {
+        const img = document.createElement('img');
+        img.className = 'stk';
+        img.src = `stickers/${c.id}.webp`;
+        img.alt = '이모티콘';
+        d.appendChild(img);
+      } else {
+        const b = document.createElement('div');
+        b.className = 'bub';
+        b.textContent = c.msg;
+        d.appendChild(b);
+      }
+    }
+    log.appendChild(d);
+  }
+  updateUnread();
+  scrollChat();
+}
+
 // ---------- 방 설정 (방장): 여러 칸을 고친 뒤 「설정 저장」 한 번으로 적용 ----------
 let settingsDirty = false; // 저장하지 않은 변경이 있음
 let draftMode = null; // 저장 전 고른 모드
@@ -592,6 +670,7 @@ function applyGridSize(el) {
   const n = state?.size || 5;
   el.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
   el.dataset.size = n;
+  el.style.setProperty('--n', n);
 }
 function buildWordGrid(words) {
   borrowedWords.clear();
@@ -721,6 +800,7 @@ socket.on('state', (s) => {
 const resetToHome = () => {
   clearSession();
   $('requestBars').innerHTML = '';
+  setTab('game'); closeEmoji();
   state = null; editing = null; wordEditing = false; wordGridBuilt = false; offline = false;
   view = 'home';
   emitBrowse(); // 홈에서도 접속자 수를 보여주기 위해 구독
@@ -947,8 +1027,6 @@ function render() {
   $('home').classList.toggle('hidden', !!state || view !== 'home');
   $('browse').classList.toggle('hidden', !!state || view !== 'browse');
   $('room').classList.toggle('hidden', !state);
-  $('reactBar').classList.toggle('hidden', !state);
-  document.body.classList.toggle('has-react-bar', !!state);
   if (!state) return renderBrowse();
 
   const me = state.players.find((p) => p.id === socket.id);
@@ -970,7 +1048,8 @@ function render() {
   $('settings').classList.toggle('hidden', !showSettings);
   if (showSettings && settingsOpenedFor !== state.code) {
     settingsOpenedFor = state.code;
-    $('settings').open = !state.lastRound && state.players.length <= 1;
+    // 휴대폰에선 펼치면 화면을 덮는 창이라 저절로 열지 않음
+    $('settings').open = !state.lastRound && state.players.length <= 1 && !matchMedia('(max-width: 760px)').matches;
   }
   $('settingsSummary').textContent = [
     state.hasPassword ? '비밀번호 있음' : '비밀번호 없음',
@@ -995,26 +1074,32 @@ function render() {
   if (showSettings) syncModeUI();
 
   // 주제 / 숫자 범위 안내 (모두에게 표시)
+  $('room').classList.toggle('mode-word', wordMode);
+  $('room').classList.toggle('in-lobby', inLobby);
   const banner = $('topicBanner');
   banner.classList.remove('hidden');
   banner.innerHTML = '';
   // 「항목 : 값」을 글자로, 항목 단위로만 줄바꿈
+  // [긴 이름, 짧은 이름(휴대폰), 값, 휴대폰에선 숨김]
   const rules = [
-    wordMode ? ['주제', state.topic || '(방장이 정하는 중)'] : ['숫자 범위', `${state.range.min} ~ ${state.range.max}`],
-    ['빙고 판', `${state.size} X ${state.size}`],
-    ['승리 조건', `${state.linesToWin} 빙고`],
-    ['타이머', `${state.turnSeconds}초`],
-    ['이모티콘', state.reactionCooldown ? `${state.reactionCooldown}초마다` : '제한 없음'],
-    ['인원', `${state.players.length}/${state.maxPlayers}${state.spectators.length ? ` (관전 ${state.spectators.length})` : ''}`],
+    wordMode ? ['주제', '주제', state.topic || '(방장이 정하는 중)'] : ['숫자 범위', '범위', `${state.range.min} ~ ${state.range.max}`],
+    ['빙고 판', '판', `${state.size} X ${state.size}`],
+    ['승리 조건', '승리', `${state.linesToWin} 빙고`],
+    ['타이머', '타이머', `${state.turnSeconds}초`],
+    ['이모티콘', '이모티콘', state.reactionCooldown ? `${state.reactionCooldown}초마다` : '제한 없음', true],
+    ['인원', '인원', `${state.players.length}/${state.maxPlayers}${state.spectators.length ? ` (관전 ${state.spectators.length})` : ''}`, true],
   ];
-  rules.forEach(([k, v], i) => {
-    if (i) { const sep = document.createElement('span'); sep.className = 'tb-sep'; sep.textContent = '|'; banner.append(sep); }
+  rules.forEach(([k, ks, v, wideOnly], i) => {
+    if (i) { const sep = document.createElement('span'); sep.className = 'tb-sep' + (wideOnly ? ' wide-only' : ''); sep.textContent = '|'; banner.append(sep); }
     const sp = document.createElement('span');
-    sp.className = 'tb-seg' + (i % 2 ? ' col2' : '') + (i === rules.length - 1 && i % 2 === 0 ? ' span2' : '');
+    sp.className = 'tb-seg' + (i % 2 ? ' col2' : '') + (i === rules.length - 1 && i % 2 === 0 ? ' span2' : '') + (wideOnly ? ' wide-only' : '');
+    const kl = document.createElement('span'); kl.className = 'tb-k'; kl.textContent = `${k} : `;
+    const ksh = document.createElement('span'); ksh.className = 'tb-ks'; ksh.textContent = `${ks} `;
     const val = document.createElement('strong'); val.textContent = v;
-    sp.append(`${k} : `, val);
+    sp.append(kl, ksh, val);
     banner.append(sp);
   });
+  $('emojiNote').textContent = state.reactionCooldown ? `누르면 바로 보내져요 · ${state.reactionCooldown}초마다 보낼 수 있어요` : '누르면 바로 보내져요';
 
   // 상태 메시지
   const status = $('status');
@@ -1172,15 +1257,13 @@ function render() {
     calledEl.appendChild(s);
   }
 
-  // 로그
-  const log = $('log');
-  log.innerHTML = '';
-  for (const l of state.log) {
-    const d = document.createElement('div');
-    d.textContent = l.text;
-    log.appendChild(d);
-  }
-  log.scrollTop = log.scrollHeight;
+  $('playersCount').textContent = `${state.players.length}명${state.spectators.length ? ` · 관전 ${state.spectators.length}명` : ''}`;
+  $('calledCount').textContent = state.called.length ? `${state.called.length}개` : '';
+  const lastCalled = calledEl.lastElementChild;
+  if (lastCalled) lastCalled.classList.add('last');
+
+  // 채팅 + 게임 소식: 채팅·이모티콘은 말풍선, 나머지는 회색 알림 줄
+  renderChatLog();
 }
 
 // 주제 빙고: 지난 판에 다른 사람들이 쓴 단어
