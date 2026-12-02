@@ -525,3 +525,9 @@ button.lr-chip { cursor: pointer; }
 }
 .request-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .request-bar button { padding: 5px 10px; }
+
+/* 입장 요청 알림 줄: 상단 버튼(초대·나가기)을 가리지 않도록 하단 이모티콘 줄 바로 위로 */
+.request-bars { top: auto; bottom: calc(100px + env(safe-area-inset-bottom)); flex-direction: column-reverse; }
+/* → 최종: 이모티콘 줄 자리에 겹쳐 표시 (헤더·보드를 가리지 않음, 요청이 있는 동안만 이모티콘 줄을 덮음) */
+.request-bars { bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 45; }
+.request-bar { padding: 10px 10px 10px 14px; font-size: .92rem; }
