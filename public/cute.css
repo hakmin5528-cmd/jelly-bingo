@@ -271,3 +271,26 @@ textarea { border-radius: 22px; }
 .mascot2 { width: 190px; height: 162px; margin: 10px auto -6px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .mascot2.grabbing { cursor: grabbing; }
 .mascot2 svg { overflow: visible; display: block; }
+/* 마스코트 말풍선 */
+.mascot2 { position: relative; }
+.m-bubble {
+  position: absolute; left: 62%; top: -6px; white-space: nowrap; pointer-events: none;
+  background: #fff; color: #2b2b2b; border: 2px solid #2b2b2b; border-radius: 999px;
+  padding: 7px 14px; font-size: .95rem; box-shadow: 0 4px 12px rgba(0,0,0,.08);
+  opacity: 0; transform: scale(.3) translateY(10px); transform-origin: 12% 100%;
+}
+.m-bubble::after { /* 꼬리 */
+  content: ''; position: absolute; left: 14px; bottom: -8px; width: 12px; height: 12px;
+  background: #fff; border-right: 2px solid #2b2b2b; border-bottom: 2px solid #2b2b2b;
+  transform: rotate(45deg); border-bottom-right-radius: 3px;
+}
+.m-bubble.show { animation: bubbleLife 2s ease forwards; }
+@keyframes bubbleLife {
+  0%   { opacity: 0; transform: scale(.3) translateY(10px); }
+  12%  { opacity: 1; transform: scale(1.12) translateY(0); }
+  20%  { transform: scale(.95); }
+  28%  { transform: scale(1); }
+  50%  { transform: scale(1) translateY(-3px); }
+  85%  { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(.6) translateY(6px); }
+}

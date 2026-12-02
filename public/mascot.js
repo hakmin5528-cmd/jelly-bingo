@@ -211,5 +211,26 @@
   svg.addEventListener('pointerup', release);
   svg.addEventListener('pointercancel', release);
 
+  // ---- 가끔 말풍선 ----
+  const bubble = document.createElement('div');
+  bubble.className = 'm-bubble';
+  bubble.textContent = '저를 만져보세요!';
+  host.appendChild(bubble);
+  let lastTouch = 0, bubbleTimer = null;
+  function scheduleBubble(first) {
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(showBubble, first ? 2500 : 9000 + Math.random() * 7000);
+  }
+  function showBubble() {
+    // 화면이 안 보이거나, 지금 만지는 중이거나, 방금 만졌으면 건너뜀
+    if (document.hidden || dragging || Date.now() - lastTouch < 6000 || !host.offsetParent) return scheduleBubble();
+    bubble.classList.remove('show'); void bubble.offsetWidth;
+    bubble.classList.add('show');
+    setTimeout(() => bubble.classList.remove('show'), 2000);
+    scheduleBubble();
+  }
+  svg.addEventListener('pointerdown', () => { lastTouch = Date.now(); bubble.classList.remove('show'); });
+  scheduleBubble(true);
+
   requestAnimationFrame(step);
 })();
