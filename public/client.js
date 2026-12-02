@@ -530,7 +530,7 @@ function syncModeUI() {
 document.querySelectorAll('.seg button').forEach((b) => {
   b.onclick = () => { draftMode = b.dataset.mode; markSettingsDirty(); syncModeUI(); };
 });
-for (const id of ['topicInput', 'rangeMin', 'rangeMax', 'sizeInput', 'winInput', 'turnSecInput', 'pwSettingInput']) {
+for (const id of ['topicInput', 'rangeMin', 'rangeMax', 'sizeInput', 'winInput', 'turnSecInput', 'reactCdInput', 'pwSettingInput']) {
   $(id).addEventListener('input', markSettingsDirty);
   $(id).addEventListener('keydown', (e) => e.key === 'Enter' && saveRoomSettings());
 }
@@ -547,6 +547,8 @@ function saveRoomSettings() {
   if (!win) return toast(`${size}×${size} 보드는 1~${maxLines(size)}줄 빙고까지 정할 수 있어요.`);
   const turn = validTurn($('turnSecInput').value);
   if (turn === null) return toast(`차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.`);
+  const cd = intIn($('reactCdInput').value, 0, 60);
+  if (cd === null) return toast('이모티콘 쿨타임은 0~60초 사이로 입력하세요. (0은 제한 없음)');
   // 바뀐 것만 보냄
   const p = {};
   const mode = shownMode();
@@ -559,6 +561,7 @@ function saveRoomSettings() {
   if (size !== state.size) p.size = size;
   if (win !== state.linesToWin) p.winLines = win;
   if (turn !== state.turnSeconds) p.turnSeconds = turn;
+  if (cd !== state.reactionCooldown) p.reactionCooldown = cd;
   if ($('setSpectate').checked !== state.allowSpectate) p.allowSpectate = $('setSpectate').checked;
   if ($('setRequests').checked !== state.allowRequests) p.allowRequests = $('setRequests').checked;
   if ($('pwSettingInput').value.trim() !== (state.password || '')) p.password = $('pwSettingInput').value.trim();
@@ -984,6 +987,7 @@ function render() {
     $('winInput').value = state.linesToWin;
     $('winInput').max = maxLines(state.size);
     $('turnSecInput').value = state.turnSeconds;
+    $('reactCdInput').value = state.reactionCooldown ?? 10;
     $('setSpectate').checked = state.allowSpectate;
     $('setRequests').checked = state.allowRequests;
     $('pwSettingInput').value = state.password || '';
@@ -1000,6 +1004,7 @@ function render() {
     ['빙고 판', `${state.size} X ${state.size}`],
     ['승리 조건', `${state.linesToWin} 빙고`],
     ['타이머', `${state.turnSeconds}초`],
+    ['이모티콘', state.reactionCooldown ? `${state.reactionCooldown}초마다` : '제한 없음'],
     ['인원', `${state.players.length}/${state.maxPlayers}${state.spectators.length ? ` (관전 ${state.spectators.length})` : ''}`],
   ];
   rules.forEach(([k, v], i) => {

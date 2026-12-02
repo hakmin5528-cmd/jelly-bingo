@@ -24,7 +24,10 @@ const RECONNECT_GRACE_SECONDS = 60; // 연결이 끊긴 플레이어의 자리�
 const MAX_LOG = 50;
 const MAX_PASSWORD_LEN = 20;
 const REACTIONS = ['um', 'gg', 'what', 'out', 'honey']; // public/stickers/<id>.webp
-const REACTION_COOLDOWN_MS = 10000; // 한 사람이 이모티콘을 보낼 수 있는 간격 (10초)
+// 이모티콘 쿨타임: 한 사람이 이모티콘을 다시 보낼 수 있는 간격 (방장이 방 설정에서 정함, 0이면 제한 없음)
+const REACTION_COOLDOWN_DEFAULT = 10;
+const REACTION_COOLDOWN_MIN = 0;
+const REACTION_COOLDOWN_MAX = 60;
 const DEFAULT_RANGE = { min: 1, max: 50 }; // 숫자 모드 기본 범위
 const MAX_NUMBER = 999;
 const RESULT_SECONDS = 5; // 게임 종료 후 결과를 보여주는 시간 (이후 대기실로 자동 복귀)
@@ -163,6 +166,7 @@ function publicState(room, forId) {
     range: room.range,
     size: room.size,
     turnSeconds: room.turnSeconds,
+    reactionCooldown: room.reactionCooldown,
     called: room.called,
     turnPlayerId: room.state === 'playing' && current ? current.id : null,
     // 클라이언트 시계와 무관하도록 남은 시간(ms)으로 전달
@@ -533,6 +537,7 @@ io.on('connection', (socket) => {
       winLines: cleanInt(winLines, 1, maxLines(n)) ?? Math.min(WIN_LINES_DEFAULT, maxLines(n)),
       range: { min: 1, max: Math.max(DEFAULT_RANGE.max, n * n * 2) },
       turnSeconds: cleanInt(turnSeconds, TURN_SECONDS_MIN, TURN_SECONDS_MAX) ?? TURN_SECONDS_DEFAULT,
+      reactionCooldown: REACTION_COOLDOWN_DEFAULT, // 초
       allowSpectate: !!allowSpectate, // 관전 허용
       allowRequests: !!allowRequests, // 입장 요청 허용
       grants: new Map(), // 수락·초대로 받은 1회용 입장권
@@ -739,7 +744,7 @@ io.on('connection', (socket) => {
   });
 
   // 방장: 게임 모드 / 주제 / 숫자 범위 / 보드 크기 / 승리 줄 수 / 차례 시간 / 비밀번호
-  socket.on('setSettings', ({ mode, topic, password, range, turnSeconds, size, winLines, allowSpectate, allowRequests } = {}, ack) => {
+  socket.on('setSettings', ({ mode, topic, password, range, turnSeconds, reactionCooldown, size, winLines, allowSpectate, allowRequests } = {}, ack) => {
     const reply = ackOf(ack);
     if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return reply({ ok: false });
     const reject = (error) => { fail(error); reply({ ok: false, error }); };
@@ -768,6 +773,11 @@ io.on('connection', (socket) => {
       t = cleanInt(turnSeconds, TURN_SECONDS_MIN, TURN_SECONDS_MAX);
       if (t === null) return reject(`차례 시간은 ${TURN_SECONDS_MIN}~${TURN_SECONDS_MAX}초 사이로 정해주세요.`);
     }
+    let cd = room.reactionCooldown;
+    if (reactionCooldown !== undefined) {
+      cd = cleanInt(reactionCooldown, REACTION_COOLDOWN_MIN, REACTION_COOLDOWN_MAX);
+      if (cd === null) return reject(`이모티콘 쿨타임은 ${REACTION_COOLDOWN_MIN}~${REACTION_COOLDOWN_MAX}초 사이로 정해주세요.`);
+    }
 
     // 2) 적용
     if (n !== room.size) {
@@ -787,6 +797,10 @@ io.on('connection', (socket) => {
     if (t !== room.turnSeconds) {
       room.turnSeconds = t;
       addLog(room, `⏱️ 차례 시간: ${t}초`);
+    }
+    if (cd !== room.reactionCooldown) {
+      room.reactionCooldown = cd;
+      addLog(room, cd ? `이모티콘 쿨타임: ${cd}초` : '이모티콘 쿨타임: 없음');
     }
     if (typeof allowSpectate === 'boolean' && allowSpectate !== room.allowSpectate) {
       room.allowSpectate = allowSpectate;
@@ -922,11 +936,12 @@ io.on('connection', (socket) => {
     const s = !p && spec();
     if ((!p && !s) || !REACTIONS.includes(id)) return reply({ ok: false });
     const now = Date.now();
-    const wait = REACTION_COOLDOWN_MS - (now - lastReactionAt);
+    const cooldownMs = (room.reactionCooldown ?? REACTION_COOLDOWN_DEFAULT) * 1000;
+    const wait = cooldownMs - (now - lastReactionAt);
     if (wait > 0) return reply({ ok: false, waitMs: wait });
     lastReactionAt = now;
     io.to(room.code).emit('reaction', { id, from: socket.id, name: p ? p.name : `(관전자) ${s.name}` });
-    reply({ ok: true, waitMs: REACTION_COOLDOWN_MS });
+    reply({ ok: true, waitMs: cooldownMs });
   });
 
   function leaveAsSpectator() {
