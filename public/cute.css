@@ -553,3 +553,6 @@ input.switch:checked { background: #ff6fa5; }
   .room-tabs button.on { background: #2b2b2b; border-color: #2b2b2b; color: #fff; }
   .room-tabs button.on .unread { box-shadow: 0 0 0 2px #2b2b2b; }
 }
+/* 이모티콘 버튼: 분홍 배경 + 흰 글자로 다른 버튼과 구분, 열려 있으면 검정 */
+.emoji-toggle { background: #ff6fa5 !important; border-color: #ff6fa5 !important; color: #fff !important; }
+.emoji-toggle.on { background: #2b2b2b !important; border-color: #2b2b2b !important; color: #fff !important; }
