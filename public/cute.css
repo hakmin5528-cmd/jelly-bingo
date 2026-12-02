@@ -727,3 +727,22 @@ input.switch:checked { background: #ff6fa5; }
 @media (min-width: 761px), (max-height: 500px) { .room-tabs .unread { display: none; } }
 /* 관전 알림: 검정 배경 + 흰 글자, 닉네임만 분홍 */
 .spec-toast { --spec-bg: #2b2b2b; --spec-line: #2b2b2b; --spec-name: #ff8fbd; color: #fff; }
+
+/* ---------- 혼자 하기 ---------- */
+.solo-btn { width: 100%; padding: 12px 16px; font-size: 1.05rem; background: #fff0f5 !important; border-color: #ff6fa5 !important; color: #2b2b2b; display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+.solo-btn small { color: #e04b86; font-size: .82rem; }
+.solo-sheet { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 6px; }
+.solo-row { display: flex; align-items: center; gap: 12px; }
+.solo-label { width: 4.2em; color: #6b6b6b; flex: none; }
+.pick-seg { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.pick-seg button { padding: 9px 0; font-size: .95rem; }
+.pick-seg button.on { background: #2b2b2b; border-color: #2b2b2b; color: #fff; }
+.solo-note { margin: 0; text-align: center; font-size: .82rem; }
+.solo-go { width: 100%; padding: 13px; font-size: 1.05rem; }
+.badge.bot { background: #e8f4ff; color: #2f6fb0; }
+/* 혼자 하기 방: 방 설정에서 모드·비밀번호·관전·입장 요청은 숨김 */
+#room.solo .settings-body .seg,
+#room.solo .settings-body .range-row:has(#pwSettingInput),
+#room.solo .settings-body .range-row:has(#setSpectate),
+#room.solo .settings-body .range-row:has(#setRequests),
+#room.solo .sb-summary { display: none !important; }

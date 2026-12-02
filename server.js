@@ -177,6 +177,8 @@ function publicState(room, forId) {
     // 지난 판 단어 (주제 빙고, 대기실에서만)
     lastRound: room.mode === 'word' && room.state === 'lobby' ? room.lastRound || null : null,
     maxPlayers: MAX_PLAYERS,
+    solo: !!room.solo,
+    botLevel: room.botLevel || null,
     spectating,
     allowSpectate: room.allowSpectate,
     allowRequests: room.allowRequests,
@@ -185,6 +187,7 @@ function publicState(room, forId) {
       id: p.id,
       name: p.name,
       connected: p.connected,
+      bot: !!p.bot,
       ready: !!p.board,
       lines: completedLineIdx(room, p.board, set).length,
       finished: p.finished,
@@ -204,7 +207,7 @@ function publicState(room, forId) {
 }
 
 function broadcast(room) {
-  for (const p of room.players) io.to(p.id).emit('state', publicState(room, p.id));
+  for (const p of room.players) if (!p.bot) io.to(p.id).emit('state', publicState(room, p.id));
   for (const s of room.spectators) io.to(s.id).emit('state', publicState(room, s.id));
   notifyBrowse();
 }
@@ -213,6 +216,7 @@ function broadcast(room) {
 function roomList() {
   const order = { lobby: 0, playing: 1, ended: 2 };
   return [...rooms.values()]
+    .filter((r) => !r.solo) // 혼자 하기 방은 목록에 없음
     .map((r) => ({
       // 방 코드는 목록에 노출하지 않고, 목록 입장용 별도 id 만 전달
       id: r.listId,
@@ -237,7 +241,7 @@ function browseInfo() {
   return {
     rooms: list,
     online: io.engine.clientsCount, // 현재 사이트 접속자 수
-    playing: list.reduce((n, r) => n + r.count, 0), // 방에 들어가 있는 사람 수
+    playing: [...rooms.values()].reduce((n, r) => n + r.players.filter((p) => !p.bot).length, 0), // 방에 들어가 있는 사람 수
   };
 }
 
@@ -263,6 +267,52 @@ function clearTurnTimer(room) {
   room.turnEndsAt = null;
 }
 
+// ---------- 혼자 하기: 컴퓨터 플레이어 ----------
+const BOT_NAMES = ['젤리봇', '말랑봇', '통통봇'];
+const BOT_LEVELS = { easy: '쉬움', normal: '보통', hard: '어려움' };
+function randomBoard(room) {
+  const { min, max } = room.range;
+  const pool = [];
+  for (let v = min; v <= max; v++) pool.push(String(v));
+  return shuffle(pool).slice(0, room.size * room.size);
+}
+function fillBotBoards(room) {
+  for (const p of room.players) if (p.bot) p.board = randomBoard(room);
+}
+/**
+ * 컴퓨터가 부를 값 고르기
+ * - 쉬움: 아무거나
+ * - 보통: 내 줄을 채우는 쪽을 주로 고르되 가끔 실수
+ * - 어려움: 내 줄이 가장 많이 차는 값, 같으면 상대 보드에 덜 도움이 되는 값
+ */
+function botPick(room, bot) {
+  const options = callableValues(room, bot);
+  if (!options.length) return undefined;
+  const lvl = room.botLevel;
+  if (lvl === 'easy' || (lvl === 'normal' && Math.random() < 0.3)) return options[Math.floor(Math.random() * options.length)];
+  const set = calledSet(room);
+  const lines = linesFor(room.size);
+  const gain = (board, value) => {
+    const idx = board.findIndex((v) => norm(v) === norm(value));
+    if (idx === -1) return 0;
+    let g = 0;
+    for (const line of lines) {
+      if (!line.includes(idx)) continue;
+      const have = line.filter((i) => set.has(norm(board[i]))).length;
+      g += have === line.length - 1 ? 100 : (have + 1) ** 2; // 줄 완성이면 크게
+    }
+    return g;
+  };
+  const others = room.players.filter((p) => p !== bot && !p.finished && p.board);
+  let best = [], bestScore = -Infinity;
+  for (const v of options) {
+    let score = gain(bot.board, v);
+    if (lvl === 'hard') score -= others.reduce((n, p) => n + gain(p.board, v), 0) * 0.35;
+    if (score > bestScore) { bestScore = score; best = [v]; } else if (score === bestScore) best.push(v);
+  }
+  return best[Math.floor(Math.random() * best.length)];
+}
+
 /** 플레이어가 부를 수 있는 값: 자기 보드에서 아직 불리지 않은 것 (숫자·주제 모드 공통) */
 function callableValues(room, player) {
   const set = calledSet(room);
@@ -272,6 +322,17 @@ function callableValues(room, player) {
 function startTurnTimer(room) {
   clearTurnTimer(room);
   room.turnEndsAt = Date.now() + room.turnSeconds * 1000;
+  const cur = room.players[room.turnIndex];
+  if (cur?.bot) {
+    const think = 900 + Math.random() * 1300; // 0.9~2.2초 생각
+    room.timer = setTimeout(() => {
+      if (room.state !== 'playing' || room.players[room.turnIndex] !== cur) return;
+      const value = botPick(room, cur);
+      if (value === undefined) { nextTurn(room); broadcast(room); return; }
+      doCall(room, value);
+    }, think);
+    return;
+  }
   room.timer = setTimeout(() => {
     // 시간 초과 시 부를 수 있는 값 중 무작위로 자동 호출
     const current = room.players[room.turnIndex];
@@ -351,6 +412,7 @@ function resetToLobby(room) {
     p.rank = null;
     if (room.mode === 'number') p.board = null;
   }
+  if (room.solo) fillBotBoards(room);
   addLog(room, room.mode === 'number'
     ? '대기실로 돌아왔습니다. 보드를 새로 작성해 준비하세요.'
     : '대기실로 돌아왔습니다. 이전 판 단어가 그대로 있어요. (수정 가능)');
@@ -394,7 +456,7 @@ function removePlayer(room, socketId) {
   if (left.dropTimer) clearTimeout(left.dropTimer);
   addLog(room, `${left.name}님이 나갔습니다.`);
 
-  if (room.players.length === 0) return closeRoom(room);
+  if (room.players.length === 0 || room.players.every((p) => p.bot)) return closeRoom(room);
   if (room.hostId === socketId) {
     room.hostId = room.players[0].id;
     addLog(room, `${room.players[0].name}님이 새 방장이 되었습니다.`);
@@ -454,6 +516,7 @@ function clearBoards(room) {
     if (p.board && room.mode === 'word') p.draft = p.board;
     p.board = null;
   }
+  if (room.solo) fillBotBoards(room); // 컴퓨터는 바로 다시 준비
 }
 
 // ---------- 소켓 이벤트 ----------
@@ -522,6 +585,54 @@ io.on('connection', (socket) => {
     fn(...args);
   };
 
+  // 혼자 하기: 컴퓨터 1~3명과 숫자 빙고 (목록에 안 보이는 방)
+  socket.on('createSolo', ({ name, bots, level } = {}) => {
+    if (inAnyRoom()) return fail('이미 방에 참여 중입니다.');
+    const code = makeCode();
+    const n = SIZE_DEFAULT;
+    const count = cleanInt(bots, 1, 3) ?? 1;
+    room = {
+      code,
+      listId: crypto.randomBytes(8).toString('hex'),
+      solo: true,
+      botLevel: BOT_LEVELS[level] ? level : 'normal',
+      password: '',
+      hostId: socket.id,
+      state: 'lobby',
+      mode: 'number',
+      topic: '',
+      size: n,
+      winLines: Math.min(WIN_LINES_DEFAULT, maxLines(n)),
+      range: { min: 1, max: Math.max(DEFAULT_RANGE.max, n * n * 2) },
+      turnSeconds: TURN_SECONDS_DEFAULT,
+      reactionCooldown: REACTION_COOLDOWN_DEFAULT,
+      allowSpectate: false,
+      allowRequests: false,
+      grants: new Map(),
+      banned: new Set(),
+      players: [],
+      spectators: [],
+      called: [],
+      turnIndex: 0,
+      turnEndsAt: null,
+      timer: null,
+      log: [],
+    };
+    rooms.set(code, room);
+    const p = newPlayer(socket.id, name);
+    room.players.push(p);
+    for (let i = 0; i < count; i++) {
+      const b = newPlayer(`bot:${code}:${i}`, BOT_NAMES[i]);
+      b.bot = true;
+      room.players.push(b);
+    }
+    fillBotBoards(room);
+    socket.join(code);
+    sendSession(p);
+    addLog(room, `혼자 하기 · 컴퓨터 ${count}명 (${BOT_LEVELS[room.botLevel]})`);
+    broadcast(room);
+  });
+
   socket.on('createRoom', ({ name, password, turnSeconds, size, winLines, allowSpectate = true, allowRequests = true } = {}) => {
     if (inAnyRoom()) return fail('이미 방에 참여 중입니다.');
     const code = makeCode();
@@ -564,6 +675,7 @@ io.on('connection', (socket) => {
   // grant: 방장이 입장 요청을 수락했거나 초대해서 받은 입장권 → 비밀번호·인원·진행 중 제한 없이 입장
   //        (대기실이고 자리가 있으면 플레이어, 아니면 관전자)
   socket.on('joinRoom', ({ code, roomId, name, password, spectate, grant } = {}, ack) => {
+    { const t = code ? rooms.get(String(code).toUpperCase()) : [...rooms.values()].find((r) => r.listId === String(roomId)); if (t?.solo) { const msg = '혼자 하기 방에는 들어갈 수 없어요.'; fail(msg); return ackOf(ack)({ ok: false, error: msg }); } }
     const reply = ackOf(ack);
     const reject = (error, extra = {}) => { if (!extra.needPassword) fail(error); reply({ ok: false, error, ...extra }); };
     if (inAnyRoom()) return reject('이미 방에 참여 중입니다.');
@@ -677,6 +789,7 @@ io.on('connection', (socket) => {
     const reply = ackOf(ack);
     if (!room || !me() || room.hostId !== socket.id) return reply({ ok: false });
     if (targetId === socket.id) return reply({ ok: false, error: '자기 자신은 강퇴할 수 없어요.' });
+    if (room.players.find((x) => x.id === targetId)?.bot) return reply({ ok: false, error: '컴퓨터는 강퇴할 수 없어요.' });
     const r = room;
     const p = r.players.find((x) => x.id === targetId);
     const s = r.spectators.find((x) => x.id === targetId);
@@ -803,6 +916,7 @@ io.on('connection', (socket) => {
       room.reactionCooldown = cd;
       addLog(room, cd ? `이모티콘 쿨타임: ${cd}초` : '이모티콘 쿨타임: 없음');
     }
+    if (room.solo) { mode = undefined; topic = undefined; password = undefined; allowSpectate = undefined; allowRequests = undefined; }
     if (typeof allowSpectate === 'boolean' && allowSpectate !== room.allowSpectate) {
       room.allowSpectate = allowSpectate;
       addLog(room, allowSpectate ? '👀 관전을 허용합니다.' : '👀 관전을 허용하지 않습니다.');

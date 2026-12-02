@@ -110,6 +110,50 @@ function openCreateModal({ password = '', create = { spectate: true, requests: t
 }
 $('createBtn').onclick = () => openCreateModal();
 
+// ---------- 혼자 하기: 컴퓨터 수·난이도 고르고 바로 방 만들기 ----------
+const soloPick = { bots: 1, level: 'normal' };
+try { Object.assign(soloPick, JSON.parse(localStorage.getItem('bingoSolo')) || {}); } catch {}
+$('soloBtn').onclick = () => {
+  const name = getName();
+  if (!name) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'solo-sheet';
+  const group = (label, key, items) => {
+    const row = document.createElement('div');
+    row.className = 'solo-row';
+    const t = document.createElement('div');
+    t.className = 'solo-label';
+    t.textContent = label;
+    const seg = document.createElement('div');
+    seg.className = 'pick-seg';
+    for (const [val, text] of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.classList.toggle('on', soloPick[key] === val);
+      b.onclick = () => { soloPick[key] = val; seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+      seg.appendChild(b);
+    }
+    row.append(t, seg);
+    wrap.appendChild(row);
+  };
+  group('컴퓨터', 'bots', [[1, '1명'], [2, '2명'], [3, '3명']]);
+  group('난이도', 'level', [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]);
+  const note = document.createElement('p');
+  note.className = 'muted solo-note';
+  note.textContent = '숫자 빙고 · 5×5 · 3빙고 승리 (대기실에서 바꿀 수 있어요)';
+  const go = document.createElement('button');
+  go.className = 'primary solo-go';
+  go.textContent = '시작하기';
+  go.onclick = () => {
+    try { localStorage.setItem('bingoSolo', JSON.stringify(soloPick)); } catch {}
+    $('sheet').classList.add('hidden');
+    socket.emit('createSolo', { name, bots: soloPick.bots, level: soloPick.level });
+  };
+  wrap.append(note, go);
+  openSheet('혼자 하기', wrap);
+};
+
 // 입장 공통: 비밀번호가 필요하면 팝업으로 받아서 다시 시도
 // roomInfo: 방 찾기 목록의 방 정보 (비밀번호 창에서 바로 입장 요청할 때 사용)
 function tryJoin(target, password, roomInfo = null) {
@@ -1142,7 +1186,8 @@ function render() {
   $('roomCode').textContent = state.code;
   $('memberCount').textContent = `인원 ${state.players.length}/${state.maxPlayers}${state.spectators.length ? ` · 관전 ${state.spectators.length}` : ''}`;
   $('specBar').classList.toggle('hidden', !spectating);
-  $('inviteBtn').classList.toggle('hidden', !isHost);
+  $('inviteBtn').classList.toggle('hidden', !isHost || state.solo);
+  $('room').classList.toggle('solo', !!state.solo);
   $('joinPlayBtn').classList.toggle('hidden', !(spectating && inLobby && state.players.length < state.maxPlayers));
 
   // 방 설정 (대기실에서만, 방장만). 처음 방을 볼 때만 펼쳐 두고 이후엔 접힌 상태로 요약만
@@ -1338,6 +1383,8 @@ function render() {
       html += '<span class="badge off">연결 끊김</span> ';
     }
     if (p.id === state.hostId) html += '<span class="badge host">방장</span> ';
+    if (p.bot) html += `<span class="badge bot">컴퓨터${state.botLevel ? ` · ${{ easy: '쉬움', normal: '보통', hard: '어려움' }[state.botLevel]}` : ''}</span> `;
+    if (p.bot && inLobby) html = html.replace('<span class="badge host">방장</span> ', '');
     if (inLobby) {
       html += p.ready ? '<span class="badge ready">준비 완료</span>' : '<span class="badge writing">작성 중</span>';
     } else if (!inLobby) {
@@ -1346,7 +1393,7 @@ function render() {
         : `<span class="badge lines">${Math.min(p.lines, state.linesToWin)} / ${state.linesToWin} 빙고</span>`;
     }
     info.innerHTML = html;
-    if (isHost && p.id !== socket.id) info.appendChild(kickBtn(p.id, p.name));
+    if (isHost && p.id !== socket.id && !p.bot) info.appendChild(kickBtn(p.id, p.name));
     li.append(name, info);
     list.appendChild(li);
   }
