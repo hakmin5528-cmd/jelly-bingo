@@ -449,13 +449,13 @@ input.switch:checked { background: #ff6fa5; }
 .room-tabs { display: none; }
 
 /* ---------- PC: 보드 | 플레이어 + 채팅 ---------- */
-@media (min-width: 761px) {
+@media (min-width: 761px), (max-height: 500px) {
   #room .layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; }
   .side { height: 100%; }
 }
 
 /* ---------- 휴대폰: 하단 탭, 플레이어·채팅은 게임 화면 위로 ---------- */
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   #app { padding: 10px 12px; }
   #room:not(.hidden) { height: calc(100dvh - 20px); }
   #room .room-head { margin-bottom: 4px; }
@@ -521,14 +521,14 @@ input.switch:checked { background: #ff6fa5; }
   .last-round:not([open]) { padding: 6px 12px; }
 }
 /* 다듬기 */
-@media (max-width: 760px) { #topicBanner .tb-sep.wide-only { display: none !important; } }
-@media (min-width: 761px) { #topicBanner .tb-ks { display: none; } }
+@media (max-width: 760px) and (min-height: 501px) { #topicBanner .tb-sep.wide-only { display: none !important; } }
+@media (min-width: 761px), (max-height: 500px) { #topicBanner .tb-ks { display: none; } }
 .stage > .board.editor { grid-template-rows: repeat(var(--n, 5), minmax(0, 1fr)); height: min(100cqw, 100cqh); }
 .stage > .board.editor input { aspect-ratio: auto !important; width: 100%; height: 100%; min-height: 0; min-width: 0; padding: 0; }
 #reactBar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 #reactBar button { padding: 0; min-width: 0; }
 #room:not(.mode-word) .bulk { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   #room .sb-summary { display: none; }
   #room .settings-box > summary { flex-wrap: nowrap; }
   #room .settings-box[open] .sb-summary { display: inline; }
@@ -546,9 +546,9 @@ input.switch:checked { background: #ff6fa5; }
 .stage > .board[data-size="7"] .cell { border-width: 1.5px; }
 /* 알림 창은 하단 탭보다 위에 */
 #toast { z-index: 70; }
-@media (max-width: 760px) { #toast { bottom: calc(76px + env(safe-area-inset-bottom)) !important; } }
+@media (max-width: 760px) and (min-height: 501px) { #toast { bottom: calc(76px + env(safe-area-inset-bottom)) !important; } }
 /* 하단 탭: 고른 탭은 검정 배경 + 흰 글자 */
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   .room-tabs button.on { background: #2b2b2b; border-color: #2b2b2b; color: #fff; }
   .room-tabs button.on .unread { box-shadow: 0 0 0 2px #2b2b2b; }
 }
@@ -556,7 +556,7 @@ input.switch:checked { background: #ff6fa5; }
 .emoji-toggle { background: #ff6fa5 !important; border-color: #ff6fa5 !important; color: #fff !important; }
 .emoji-toggle.on { background: #2b2b2b !important; border-color: #2b2b2b !important; color: #fff !important; }
 /* 플레이어 탭: 게임 화면은 그대로, 보드 위를 어둡게 하고 가운데에 작은 창 */
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   .board-wrap { position: relative; }
   #room.tab-players .board-wrap::after {
     content: ''; position: absolute; inset: -4px; z-index: 15; border-radius: 26px;
@@ -576,7 +576,7 @@ input.switch:checked { background: #ff6fa5; }
 
 /* 딤 레이어: 플레이어 탭은 보드 영역만, 채팅 탭은 보드+채팅 자리 전체. 누르면 닫힘 */
 .dim-layer { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   #room.tab-players .dim-layer, #room.tab-chat .dim-layer {
     display: block; position: absolute; z-index: 15; left: -4px; right: -4px; border-radius: 26px;
     background: rgba(30,30,30,.45); animation: dimIn .18s ease; cursor: pointer;
@@ -593,12 +593,12 @@ input.switch:checked { background: #ff6fa5; }
   }
 }
 @keyframes popInB { from { transform: scale(.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   /* 이모티콘 칸을 열면 채팅 창을 조금 더 위로 */
   #room.tab-chat .chat-pane:has(.emoji-tray:not(.hidden)) { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .22); }
 }
 /* 채팅 탭: 이름을 말풍선 왼쪽에 한 줄로, 여백·글자 조금 작게, 창은 조금 위로 */
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   #room.tab-chat .chat-pane { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .28); }
   #room.tab-chat .chat-pane:has(.emoji-tray:not(.hidden)) { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .12); }
   #room.tab-chat .chat-pane .chat-log { gap: 5px !important; }
@@ -607,4 +607,83 @@ input.switch:checked { background: #ff6fa5; }
   #room.tab-chat .chat-pane .chat-log .bub { padding: 3px 10px !important; font-size: .86rem !important; border-width: 1.5px !important; border-radius: 14px !important; min-width: 0; }
   #room.tab-chat .chat-pane .chat-log .stk { width: 64px !important; height: 64px !important; border-radius: 12px !important; }
   #room.tab-chat .chat-pane .chat-log > .note { font-size: .76rem; }
+}
+
+/* ================= QA 수정 ================= */
+/* 1) 가로 휴대폰 등 낮은 화면: 위쪽을 촘촘하게, 오른쪽 칸 좁게 */
+@media (max-height: 500px) {
+  #app { padding: 6px 12px; }
+  #room:not(.hidden) { height: calc(100dvh - 12px); }
+  #room .room-head { margin-bottom: 2px; }
+  #room .settings-box { margin-bottom: 4px; padding: 4px 14px; }
+  #room #topicBanner { margin: 0 0 4px; font-size: .8rem; }
+  #room .status { margin-bottom: 6px; padding: 5px 12px; font-size: .88rem; }
+  #room .spec-bar { margin-bottom: 4px; padding: 4px 12px; }
+  #room .layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
+  .players-pane { max-height: 38%; padding: 8px 12px; }
+  .chat-pane { padding: 8px 12px; }
+  .chat-log .stk { width: 56px; height: 56px; }
+  .edit-controls button { padding: 6px 4px; }
+  .stage { min-height: 100px; }
+  #room .settings-box[open] { position: fixed; inset: 4px 10% 4px; z-index: 60; overflow-y: auto; margin: 0; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35) !important; }
+}
+/* 3) PC·태블릿 규칙 줄: 넘치면 항목 단위로 줄바꿈 */
+@media (min-width: 761px), (max-height: 500px) {
+  #room #topicBanner { white-space: normal; display: flex !important; flex-wrap: wrap; justify-content: center; row-gap: 2px; }
+  #topicBanner .tb-seg { white-space: nowrap; }
+}
+/* 4) 관전자 대기 안내 */
+.spec-wait { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: #6b6b6b; border: 2px dashed #d6d6d6; border-radius: 26px; padding: 16px; }
+.spec-wait b { color: #2b2b2b; font-size: 1.05rem; font-weight: normal; }
+.spec-wait .sw-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 100%; }
+.spec-wait .sw-list span { border: 2px solid #2b2b2b; border-radius: 999px; padding: 3px 12px; font-size: .88rem; color: #2b2b2b; background: #fff; }
+.spec-wait .sw-list span.ready { background: #4a4a4a; border-color: #4a4a4a; color: #fff; }
+/* 8) 보드 아래 채팅은 사람들 말만 (안내 문구는 채팅 탭·PC 채팅에서만) */
+.chat-log p.note { margin: 0; }
+@media (max-width: 760px) and (min-height: 501px) {
+  .chat-pane .chat-log > * { display: none !important; }
+  .chat-pane .chat-log > div.msg:nth-last-of-type(-n+3) { display: flex !important; }
+  .chat-pane .chat-log:not(:has(> div.msg)) { display: none !important; }
+  #room.in-lobby .chat-pane .chat-log > div.msg:nth-last-of-type(3) { display: none !important; }
+  #room.tab-chat .chat-pane .chat-log { display: flex !important; }
+  #room.tab-chat .chat-pane .chat-log > div.msg { display: flex !important; }
+  #room.tab-chat .chat-pane .chat-log > p.note { display: block !important; }
+}
+@media (max-width: 760px) and (min-height: 501px) and (max-height: 640px) {
+  .chat-pane .chat-log > div.msg:nth-last-of-type(3) { display: none !important; }
+  /* 5) 아주 작은 화면 대기실: 채팅 1줄, 위쪽 촘촘하게 */
+  #room.in-lobby .chat-pane .chat-log > div.msg:nth-last-of-type(2) { display: none !important; }
+  #room.in-lobby .settings-box { padding: 4px 14px; margin-bottom: 4px; }
+  #room.in-lobby .status { padding: 5px 10px; font-size: .82rem; line-height: 1.3; margin-bottom: 6px; }
+  #room.in-lobby #topicBanner { margin-bottom: 4px; }
+  #room.in-lobby .room-head { margin-bottom: 2px; }
+  #room.in-lobby .edit-controls button, #room.in-lobby #lobbyControls button { padding: 7px 4px; }
+  #room.in-lobby .chat-pane { padding-top: 6px; }
+  #room.in-lobby .room-tabs button { padding: 7px 0; }
+}
+@media (max-width: 760px) and (min-height: 820px) {
+  .chat-pane .chat-log > div.msg:nth-last-of-type(-n+4) { display: flex !important; }
+}
+/* 6) 메인 화면: 낮은 화면에서 마스코트·여백 줄여 한 화면에 */
+@media (max-height: 760px) {
+  #home .mascot2 { width: 130px; height: 110px; margin-top: 0; }
+  #home .hero h1 { font-size: 2.4rem; margin: 2px 0 4px; }
+  #home .hero .sub { margin-bottom: 6px; font-size: .9rem; }
+  #home .online { margin-bottom: 10px; }
+  #home .card { padding: 16px 18px; gap: 10px; }
+  #home .menu-btn { padding: 10px 16px; }
+  #home button.big { padding: 11px 10px; }
+}
+@media (max-height: 600px) {
+  #home .mascot2 { width: 96px; height: 82px; }
+  #home .hero h1 { font-size: 2rem; }
+  #home .hero .sub { display: none; }
+  #home .card { padding: 12px 16px; gap: 8px; }
+  #home .version { display: none; }
+}
+@media (max-height: 500px) {
+  /* 가로 휴대폰 메인: 마스코트·제목 왼쪽, 입력 카드 오른쪽 */
+  #home:not(.hidden) { display: grid; grid-template-columns: 1fr minmax(0, 380px); gap: 16px; align-items: center; min-height: calc(100dvh - 12px); }
+  #home .hero h1 { font-size: 1.8rem; }
+  #home .online { margin-bottom: 0; }
 }

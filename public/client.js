@@ -550,7 +550,7 @@ $('status').onclick = () => { if (roomTab !== 'game') setTab('game'); };
 function closeEmoji() { $('emojiTray').classList.add('hidden'); $('emojiToggle').classList.remove('on'); }
 $('emojiToggle').onclick = () => {
   const open = $('emojiTray').classList.contains('hidden');
-  if (open && roomTab === 'game' && matchMedia('(max-width: 760px)').matches) setTab('chat');
+  if (open && roomTab === 'game' && matchMedia('(max-width: 760px) and (min-height: 501px)').matches) setTab('chat');
   $('emojiTray').classList.toggle('hidden', !open);
   $('emojiToggle').classList.toggle('on', open);
   scrollChat();
@@ -568,7 +568,7 @@ function renderChatLog() {
   for (const l of list) {
     if (l.call) continue; // 숫자·단어 호출은 「플레이어」 탭의 호출된 항목에서
     const c = l.chat || l.sticker;
-    const d = document.createElement('div');
+    const d = document.createElement(c ? 'div' : 'p');
     if (!c) {
       d.className = 'note';
       d.textContent = l.text.replace(/^[^\p{L}\p{N}(]+\s*/u, ''); // 앞의 그림 문자 빼고 글자만
@@ -808,7 +808,9 @@ socket.on('state', (s) => {
   resultDeadline = s.resultMsLeft != null ? Date.now() + s.resultMsLeft : null;
   offline = false;
   pendingFx = diffForFx(s);
+  const backToLobby = state && state.state !== 'lobby' && s.state === 'lobby';
   state = s;
+  if (backToLobby && roomTab !== 'game') setTab('game');
   render();
 });
 
@@ -1098,8 +1100,7 @@ function render() {
   $('settings').classList.toggle('hidden', !showSettings);
   if (showSettings && settingsOpenedFor !== state.code) {
     settingsOpenedFor = state.code;
-    // 휴대폰에선 펼치면 화면을 덮는 창이라 저절로 열지 않음
-    $('settings').open = !state.lastRound && state.players.length <= 1 && !matchMedia('(max-width: 760px)').matches;
+    $('settings').open = false; // 처음엔 접어 둠 (보드 공간 확보)
   }
   $('settingsSummary').textContent = [
     state.hasPassword ? '비밀번호 있음' : '비밀번호 없음',
@@ -1199,6 +1200,21 @@ function render() {
   // 보드 작성 화면 (숫자·주제 공통)
   const showWordEditor = inLobby && wordEditing;
   $('wordEditor').classList.toggle('hidden', !showWordEditor);
+  // 관전자: 대기실에선 빈 화면 대신 안내 + 준비 상태
+  const showSpecWait = inLobby && spectating;
+  $('specWait').classList.toggle('hidden', !showSpecWait);
+  if (showSpecWait) {
+    const ready = state.players.filter((p) => p.ready).length;
+    $('specWaitSub').textContent = `플레이어 ${state.players.length}명 중 ${ready}명 준비 완료`;
+    const list = $('specWaitList');
+    list.innerHTML = '';
+    for (const p of state.players) {
+      const sp = document.createElement('span');
+      sp.className = p.ready ? 'ready' : '';
+      sp.textContent = `${p.name} · ${p.ready ? '준비 완료' : '작성 중'}`;
+      list.appendChild(sp);
+    }
+  }
   $('randomFillBtn').classList.toggle('hidden', wordMode);
   $('borrowBtn').classList.toggle('hidden', !wordMode);
   $('bulkInput').placeholder = wordMode
