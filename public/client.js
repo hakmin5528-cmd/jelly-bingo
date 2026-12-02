@@ -920,6 +920,18 @@ function burst(x, y, n = 7) {
   }
 }
 
+// 한 줄 안내: 칸 안에 다 들어가도록 글자 크기를 줄임
+function fitOneLine() {
+  const st = $('status');
+  st.style.fontSize = '';
+  if (!st.classList.contains('one-line')) return;
+  requestAnimationFrame(() => {
+    let size = parseFloat(getComputedStyle(st).fontSize);
+    while (st.scrollWidth > st.clientWidth && size > 10) { size -= 0.5; st.style.fontSize = size + 'px'; }
+  });
+}
+window.addEventListener('resize', fitOneLine);
+
 // 젤리처럼 말랑하게 눌리는 효과
 function squish(el) {
   if (noFx()) return;
@@ -1154,6 +1166,7 @@ function render() {
 
   // 상태 메시지
   const status = $('status');
+  status.classList.toggle('one-line', inLobby && wordEditing && !wordMode && !spectating);
   status.classList.toggle('my-turn', myTurn);
   clearInterval(timerHandle);
   if (offline) {
@@ -1166,7 +1179,7 @@ function render() {
     } else if (wordEditing) {
       status.textContent = wordMode
         ? `주제에 맞는 단어 ${cellCount()}개를 작성하세요.\n(띄어쓰기가 달라도 같은 답으로 인정돼요)`
-        : `${state.range.min}~${state.range.max} 사이 숫자 ${cellCount()}개를 정하고\n「작성 완료」를 누르세요.`;
+        : `${state.range.min}~${state.range.max} 사이 숫자 ${cellCount()}개를 정하고 「작성 완료」를 누르세요`;
     } else if (isHost) {
       status.textContent = state.players.length < 2
         ? '참가자를 기다리는 중\n2명 이상이면 시작할 수 있어요.'
@@ -1196,6 +1209,7 @@ function render() {
     update();
     timerHandle = setInterval(update, 250);
   }
+  fitOneLine();
 
   // 보드 작성 화면 (숫자·주제 공통)
   const showWordEditor = inLobby && wordEditing;

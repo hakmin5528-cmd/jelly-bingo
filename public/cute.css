@@ -713,3 +713,4 @@ input.switch:checked { background: #ff6fa5; }
   #room.in-lobby .bulk { display: none; }
   #room .settings-box:not([open]) { padding: 2px 14px; }
 }
+#room .status.one-line { white-space: nowrap; overflow: hidden; text-overflow: clip; padding-left: 10px; padding-right: 10px; }
