@@ -259,8 +259,10 @@ $('lobbyChatForm').onsubmit = (e) => {
   const name = getName();
   const text = $('lobbyChatInput').value.trim();
   if (!name || !text) return;
-  socket.emit('lobbyChat', { name, text });
-  $('lobbyChatInput').value = '';
+  socket.emit('lobbyChat', { name, text }, (res) => {
+    if (res?.ok) $('lobbyChatInput').value = '';
+    else if (res?.error) toast(res.error); // 보내지 못한 글은 입력칸에 남김
+  });
 };
 
 socket.on('rooms', (data) => {
@@ -392,6 +394,8 @@ socket.on('requestResult', (res) => {
 });
 // 방장: 입장 요청 팝업
 socket.on('joinRequest', async ({ reqId, name, playing }) => {
+  // 게임 중에는 보드를 가리지 않도록 위쪽 알림 줄로 (차례와 상관없이 아무 때나 응답)
+  if (state?.state !== 'lobby') return showRequestBar(reqId, name);
   const ok = await confirmBox({
     id: reqId,
     title: '🙋 입장 요청',
@@ -400,7 +404,34 @@ socket.on('joinRequest', async ({ reqId, name, playing }) => {
   if (ok === null) return;
   socket.emit('answerRequest', { reqId, accept: ok });
 });
-socket.on('joinRequestCancel', ({ reqId }) => dropConfirm(reqId));
+socket.on('joinRequestCancel', ({ reqId }) => { dropConfirm(reqId); removeRequestBar(reqId, true); });
+
+function showRequestBar(reqId, name) {
+  const box = $('requestBars');
+  const bar = document.createElement('div');
+  bar.className = 'request-bar';
+  bar.dataset.req = reqId;
+  const text = document.createElement('span');
+  text.textContent = `🙋 ${name}님 입장 요청 (관전자로)`;
+  const yes = document.createElement('button');
+  yes.className = 'small primary';
+  yes.textContent = '수락';
+  const no = document.createElement('button');
+  no.className = 'small';
+  no.textContent = '거절';
+  const answer = (accept) => { socket.emit('answerRequest', { reqId, accept }); removeRequestBar(reqId); };
+  yes.onclick = () => answer(true);
+  no.onclick = () => answer(false);
+  bar.append(text, yes, no);
+  box.appendChild(bar);
+  buzz(20);
+}
+function removeRequestBar(reqId, canceled = false) {
+  const bar = $('requestBars').querySelector(`[data-req="${CSS.escape(reqId)}"]`);
+  if (!bar) return;
+  bar.remove();
+  if (canceled) toast('입장 요청이 취소됐어요.');
+}
 
 // 초대받음 (방장 → 방 밖 사용자)
 socket.on('invited', async ({ fromId, hostName, roomId, grant, mode, topic, playing }) => {
@@ -480,8 +511,11 @@ $('sizeInput').addEventListener('input', () => { $('sizeEcho').textContent = $('
 $('chatForm').onsubmit = (e) => {
   e.preventDefault();
   const t = $('chatInput').value.trim();
-  if (t) socket.emit('chat', t);
-  $('chatInput').value = '';
+  if (!t) return;
+  socket.emit('chat', t, (res) => {
+    if (res?.ok) $('chatInput').value = '';
+    else if (res?.error) toast(res.error); // 보내지 못한 글은 입력칸에 남김
+  });
 };
 
 // 방장 설정
@@ -520,6 +554,7 @@ function applyGridSize(el) {
   el.dataset.size = n;
 }
 function buildWordGrid(words) {
+  borrowedWords.clear();
   const grid = $('wordGrid');
   grid.innerHTML = '';
   applyGridSize(grid);
@@ -575,12 +610,13 @@ $('bulkBtn').onclick = () => {
   toast(`${Math.min(items.length, c)}개를 채웠습니다.${items.length > c ? ` (${c}개 초과분은 무시)` : ''}`);
 };
 // 빈 칸만 주어진 단어로 채움 (이미 쓴 단어와 겹치지 않게)
-function fillEmpty(words) {
+function fillEmpty(words, max = Infinity) {
   const inputs = wordInputs();
   const used = new Set(inputs.map((i) => norm(i.value)).filter(Boolean));
   const pool = words.filter((w) => !used.has(norm(w)));
   let filled = 0;
   for (const inp of inputs) {
+    if (filled >= max) break;
     if (inp.value.trim() || !pool.length) continue;
     const w = pool.shift();
     used.add(norm(w));
@@ -591,12 +627,22 @@ function fillEmpty(words) {
   return filled;
 }
 const emptyCount = () => wordInputs().filter((i) => !i.value.trim()).length;
+// 다른 사람 단어는 보드의 절반까지만 (보드가 서로 너무 비슷해지지 않게)
+const borrowedWords = new Set();
+const borrowLimit = () => Math.floor(cellCount() / 2);
+const borrowedNow = () => wordInputs().filter((i) => borrowedWords.has(norm(i.value))).length;
 $('borrowBtn').onclick = () => {
   if (!emptyCount()) return toast('빈 칸이 없어요.');
+  const allow = borrowLimit() - borrowedNow();
+  if (allow <= 0) return toast(`다른 사람 단어는 ${borrowLimit()}칸까지만 가져올 수 있어요. 나머지는 직접 써 주세요!`);
   socket.emit('borrowWords', null, (res) => {
     if (!res?.ok) return toast(res?.error || '가져올 단어가 없어요.');
-    const n = fillEmpty(res.words);
-    toast(n ? `다른 사람 단어로 ${n}칸을 채웠어요.` : '가져올 수 있는 새 단어가 없어요.');
+    const before = new Set(wordInputs().map((i) => norm(i.value)).filter(Boolean));
+    const n = fillEmpty(res.words, allow);
+    wordInputs().forEach((i) => { const k = norm(i.value); if (k && !before.has(k)) borrowedWords.add(k); });
+    if (!n) return toast('가져올 수 있는 새 단어가 없어요.');
+    const left = emptyCount();
+    toast(left ? `다른 사람 단어로 ${n}칸을 채웠어요. 남은 ${left}칸은 직접 써 주세요!` : `다른 사람 단어로 ${n}칸을 채웠어요.`);
   });
 };
 $('submitWordsBtn').onclick = () => {
@@ -630,6 +676,7 @@ socket.on('state', (s) => {
 
 const resetToHome = () => {
   clearSession();
+  $('requestBars').innerHTML = '';
   state = null; editing = null; wordEditing = false; wordGridBuilt = false; offline = false;
   view = 'home';
   emitBrowse(); // 홈에서도 접속자 수를 보여주기 위해 구독

@@ -29,7 +29,9 @@ const DEFAULT_RANGE = { min: 1, max: 50 }; // 숫자 모드 기본 범위
 const MAX_NUMBER = 999;
 const RESULT_SECONDS = 5; // 게임 종료 후 결과를 보여주는 시간 (이후 대기실로 자동 복귀)
 const LOBBY_CHAT_MAX = 50; // 방 밖(홈) 채팅 보관 개수
-const CHAT_INTERVAL_MS = 700; // 채팅 도배 방지 간격
+// 채팅 도배 방지: 5초 동안 5개까지는 바로 보낼 수 있고, 넘으면 안내
+const CHAT_WINDOW_MS = 5000;
+const CHAT_MAX_IN_WINDOW = 5;
 
 const app = express();
 const server = http.createServer(app);
@@ -482,16 +484,27 @@ io.on('connection', (socket) => {
     if (n) waitingNames.set(socket.id, n); else waitingNames.delete(socket.id);
   });
 
+  // 채팅 속도 제한 (방 안·방 밖 공통). 넘으면 false
+  const chatTimes = [];
+  const chatAllowed = () => {
+    const now = Date.now();
+    while (chatTimes.length && now - chatTimes[0] > CHAT_WINDOW_MS) chatTimes.shift();
+    if (chatTimes.length >= CHAT_MAX_IN_WINDOW) return false;
+    chatTimes.push(now);
+    return true;
+  };
+  const SLOW_DOWN = '채팅을 너무 빨리 보내고 있어요. 잠시 후 다시 보내 주세요.';
+
   // 방 밖 채팅: 닉네임만 있으면 게임을 하지 않아도 대화 가능
-  let lastChatAt = 0;
-  socket.on('lobbyChat', ({ name, text } = {}) => {
-    if (room) return;
+  socket.on('lobbyChat', ({ name, text } = {}, ack) => {
+    const reply = ackOf(ack);
+    if (inAnyRoom()) return reply({ ok: false });
     const t = String(text || '').trim().slice(0, 100);
     const n = String(name || '').trim().slice(0, 12);
-    if (!t || !n) return;
+    if (!t || !n) return reply({ ok: false });
+    if (!chatAllowed()) return reply({ ok: false, error: SLOW_DOWN });
+    reply({ ok: true });
     const now = Date.now();
-    if (now - lastChatAt < CHAT_INTERVAL_MS) return;
-    lastChatAt = now;
     const msg = { name: n, text: t, t: now };
     lobbyChat.push(msg);
     if (lobbyChat.length > LOBBY_CHAT_MAX) lobbyChat.shift();
@@ -888,15 +901,15 @@ io.on('connection', (socket) => {
   });
 
   // 방 안 채팅: 플레이어와 관전자 모두. 관전자는 (관전자) 표시
-  socket.on('chat', (text) => {
+  socket.on('chat', (text, ack) => {
+    const reply = ackOf(ack);
     const p = me();
     const s = !p && spec();
-    if (!p && !s) return;
+    if (!p && !s) return reply({ ok: false });
     const t = String(text || '').trim().slice(0, 100);
-    if (!t) return;
-    const now = Date.now();
-    if (now - lastChatAt < CHAT_INTERVAL_MS) return;
-    lastChatAt = now;
+    if (!t) return reply({ ok: false });
+    if (!chatAllowed()) return reply({ ok: false, error: SLOW_DOWN });
+    reply({ ok: true });
     addLog(room, p ? `💬 ${p.name}: ${t}` : `💬 (관전자) ${s.name}: ${t}`);
     broadcast(room);
   });

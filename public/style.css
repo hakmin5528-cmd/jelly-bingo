@@ -512,3 +512,16 @@ body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 �
 button.lr-chip { cursor: pointer; }
 .lr-chip.called { background: #fff1c2; border-color: #ffc94d; }
 .lr-chip.have { opacity: .4; text-decoration: line-through; }
+
+/* ---------- 게임 중 입장 요청 알림 줄 (보드를 가리지 않게 위쪽에 작게) ---------- */
+.request-bars {
+  position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 55;
+  display: flex; flex-direction: column; gap: 6px; width: calc(100% - 24px); max-width: 460px; pointer-events: none;
+}
+.request-bar {
+  display: flex; align-items: center; gap: 6px; pointer-events: auto;
+  background: rgba(255,255,255,.97); border: 2px solid #ffc94d; border-radius: 14px; padding: 6px 8px 6px 12px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: .88rem; animation: feedIn .3s ease;
+}
+.request-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request-bar button { padding: 5px 10px; }
