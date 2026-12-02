@@ -218,3 +218,50 @@ button.squish, .room-item.squish, .cell.squish { animation: jellyPress .5s cubic
   60%  { transform: translateY(0) scale(1.02, .98); }
   100% { transform: translateY(0) scale(1, 1); }
 }
+
+/* ---------- 두꺼운 아래 그림자 제거 + 동글동글 박스 ---------- */
+:root { --round: 28px; --soft: 0 6px 18px rgba(0,0,0,.07); }
+.card, .side, .board, .status, .settings-box, .lobby-chat, .room-item, .modal-box, #modal > div {
+  border: 2px solid #2b2b2b !important;
+  box-shadow: var(--soft) !important;
+  border-radius: var(--round);
+}
+.card { border-radius: 34px; }
+.board { border-radius: 34px; }
+.status { border-radius: 999px; }
+.status.my-turn { border-color: #4a4a4a !important; box-shadow: var(--soft) !important; }
+.room-item { border-radius: 30px; }
+
+button, button.ghost, button.small, button.primary, .menu-btn {
+  border-width: 2px; border-radius: 999px; box-shadow: none !important;
+}
+button.primary { border-color: #4a4a4a; }
+.menu-btn { border-radius: 24px; }
+.icon-btn { border-radius: 50%; }
+/* 누를 때: 그림자 대신 살짝 작아짐 */
+button:active, button.ghost:active, button.small:active, button.primary:active { transform: scale(.94) !important; }
+@media (hover: hover) {
+  button:hover, button.primary:hover { transform: translateY(-2px) scale(1.02); }
+}
+@keyframes jellyPress {
+  0%   { transform: scale(1.08, .88); }
+  35%  { transform: scale(.95, 1.06); }
+  60%  { transform: scale(1.02, .98); }
+  100% { transform: scale(1, 1); }
+}
+
+input, textarea { border-width: 2px; border-radius: 999px; }
+textarea { border-radius: 22px; }
+.online { border-width: 2px; box-shadow: none; }
+
+/* 보드 칸: 통통한 젤리 (아래 그림자 → 안쪽 은은한 음영) */
+.cell, .cell:nth-child(3n+2), .cell:nth-child(3n) {
+  border-width: 2px; border-radius: 40%;
+  box-shadow: inset 0 -4px 0 rgba(0,0,0,.05) !important;
+}
+.cell.marked { box-shadow: inset 0 -4px 0 rgba(230,170,0,.25) !important; }
+.cell.bingo { box-shadow: inset 0 -4px 0 rgba(160,30,80,.25) !important; }
+#wordGrid input { border-width: 2px; border-radius: 40%; }
+#wordGrid input:not(:placeholder-shown) { box-shadow: inset 0 -4px 0 rgba(0,0,0,.05); }
+.mascot { box-shadow: inset -8px -8px 0 rgba(224,75,134,.45); }
+.hero h1 .ch { text-shadow: 0 3px 0 rgba(0,0,0,.18); }
