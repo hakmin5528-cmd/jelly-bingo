@@ -248,31 +248,6 @@ $('findBtn').onclick = openBrowse;
 $('browseBackBtn').onclick = () => { view = 'home'; render(); };
 $('emptyCreateBtn').onclick = () => { view = 'home'; render(); $('createBtn').click(); };
 
-const lobbyMsgs = [];
-function renderLobbyChat() {
-  const list = $('lobbyChatList');
-  list.innerHTML = '';
-  for (const m of lobbyMsgs) {
-    const d = document.createElement('div');
-    const n = document.createElement('b');
-    n.textContent = m.name;
-    d.append(n, ` ${m.text}`);
-    list.appendChild(d);
-  }
-  list.scrollTop = list.scrollHeight;
-}
-socket.on('lobbyChatHistory', (msgs) => { lobbyMsgs.splice(0, lobbyMsgs.length, ...msgs); renderLobbyChat(); });
-socket.on('lobbyChat', (m) => { lobbyMsgs.push(m); if (lobbyMsgs.length > 50) lobbyMsgs.shift(); renderLobbyChat(); });
-$('lobbyChatForm').onsubmit = (e) => {
-  e.preventDefault();
-  const name = getName();
-  const text = $('lobbyChatInput').value.trim();
-  if (!name || !text) return;
-  socket.emit('lobbyChat', { name, text }, (res) => {
-    if (res?.ok) $('lobbyChatInput').value = '';
-    else if (res?.error) toast(res.error); // 보내지 못한 글은 입력칸에 남김
-  });
-};
 
 socket.on('rooms', (data) => {
   browseData = data;
@@ -294,7 +269,7 @@ function joinFromList(r, spectate = false) {
 }
 // 비밀번호 창 안의 「비밀번호 없이 입장 요청」 버튼 (입장 요청을 받는 방만)
 function requestExtra(r) {
-  return r?.allowRequests ? { text: '🙋 비밀번호 없이 입장 요청', onClick: () => requestJoin(r) } : null;
+  return r?.allowRequests ? { text: '비밀번호 없이 입장 요청', onClick: () => requestJoin(r) } : null;
 }
 
 function renderBrowse() {
@@ -314,11 +289,12 @@ function renderBrowse() {
     main.className = 'room-main';
     const title = document.createElement('div');
     title.className = 'room-title';
-    title.textContent = `${r.locked ? '🔒 ' : ''}${r.hostName || '이름 없음'}님의 방`;
+    title.textContent = `${r.hostName || '이름 없음'}님의 방`;
+    if (r.locked) { const lk = document.createElement('span'); lk.className = 'badge lock-badge'; lk.textContent = '비밀번호'; title.append(' ', lk); }
     const meta = document.createElement('div');
     meta.className = 'room-meta';
     // 방 코드는 목록에 표시하지 않음
-    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · ${r.size}×${r.size} · ${r.winLines}줄 승리${r.spectators ? ` · 👀 ${r.spectators}` : ''}`;
+    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · ${r.size}×${r.size} · ${r.winLines}빙고 승리${r.spectators ? ` · 관전 ${r.spectators}명` : ''}`;
     main.append(title, meta);
 
     const side = document.createElement('div');
@@ -336,7 +312,7 @@ function renderBrowse() {
     if (r.allowSpectate) {
       const watch = document.createElement('button');
       watch.className = 'small watch-btn';
-      watch.textContent = r.locked ? '🔒 관전' : '👀 관전';
+      watch.textContent = '관전하기';
       watch.onclick = (e) => { e.stopPropagation(); joinFromList(r, true); };
       btns.appendChild(watch);
     }
@@ -344,7 +320,7 @@ function renderBrowse() {
     if (r.allowRequests && (!canJoin || r.locked)) {
       const ask = document.createElement('button');
       ask.className = 'small watch-btn';
-      ask.textContent = '🙋 입장 요청';
+      ask.textContent = '입장 요청';
       ask.onclick = (e) => { e.stopPropagation(); requestJoin(r); };
       btns.appendChild(ask);
     }
@@ -804,6 +780,18 @@ function burst(x, y, n = 7) {
   }
 }
 
+// 규칙 안내 줄: 줄이 바뀌는 자리의 | 구분선은 숨김
+function fixRuleSeparators() {
+  const banner = $('topicBanner');
+  const seps = banner.querySelectorAll('.tb-sep');
+  seps.forEach((sep) => { sep.style.visibility = ''; });
+  seps.forEach((sep) => {
+    const prev = sep.previousElementSibling, next = sep.nextElementSibling;
+    if (prev && next && Math.abs(prev.offsetTop - next.offsetTop) > 4) sep.style.visibility = 'hidden';
+  });
+}
+window.addEventListener('resize', fixRuleSeparators);
+
 // 젤리처럼 말랑하게 눌리는 효과
 function squish(el) {
   if (noFx()) return;
@@ -960,7 +948,6 @@ socket.on('reaction', ({ id, from, name }) => {
 function render() {
   $('home').classList.toggle('hidden', !!state || view !== 'home');
   $('browse').classList.toggle('hidden', !!state || view !== 'browse');
-  $('lobbyChatBox').classList.toggle('hidden', !!state);
   $('room').classList.toggle('hidden', !state);
   $('reactBar').classList.toggle('hidden', !state);
   document.body.classList.toggle('has-react-bar', !!state);
@@ -975,11 +962,10 @@ function render() {
   const wordMode = state.mode === 'word';
 
   $('roomCode').textContent = state.code;
-  $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명${state.spectators.length ? ` · 👀 ${state.spectators.length}` : ''}`;
+  $('memberCount').textContent = `인원 ${state.players.length}/${state.maxPlayers}${state.spectators.length ? ` · 관전 ${state.spectators.length}` : ''}`;
   $('specBar').classList.toggle('hidden', !spectating);
   $('inviteBtn').classList.toggle('hidden', !isHost);
   $('joinPlayBtn').classList.toggle('hidden', !(spectating && inLobby && state.players.length < state.maxPlayers));
-  $('lockMark').classList.toggle('hidden', !state.hasPassword);
 
   // 방 설정 (대기실에서만, 방장만). 처음 방을 볼 때만 펼쳐 두고 이후엔 접힌 상태로 요약만
   const showSettings = inLobby && isHost;
@@ -989,10 +975,10 @@ function render() {
     $('settings').open = !state.lastRound && state.players.length <= 1;
   }
   $('settingsSummary').textContent = [
-    wordMode ? `주제: ${state.topic || '미정'}` : `숫자 ${state.range.min}~${state.range.max}`,
-    `${state.size}×${state.size}`, `${state.linesToWin}줄`, `${state.turnSeconds}초`,
-    state.hasPassword ? '🔒' : '', state.allowSpectate ? '👀' : '', state.allowRequests ? '🙋' : '',
-  ].filter(Boolean).join(' · ');
+    state.hasPassword ? '비밀번호 있음' : '비밀번호 없음',
+    state.allowSpectate ? '관전 허용' : '관전 안 받음',
+    state.allowRequests ? '입장 요청 허용' : '입장 요청 안 받음',
+  ].join(' · ');
   if (showSettings && !settingsDirty) {
     // 저장하지 않은 변경이 없을 때만 서버 값으로 채움 (고치는 중엔 덮어쓰지 않음)
     $('topicInput').value = state.topic;
@@ -1013,12 +999,22 @@ function render() {
   const banner = $('topicBanner');
   banner.classList.remove('hidden');
   banner.innerHTML = '';
-  banner.append(wordMode ? '주제: ' : '숫자 범위: ');
-  const b = document.createElement('strong');
-  b.textContent = wordMode ? state.topic || '(방장이 정하는 중)' : `${state.range.min} ~ ${state.range.max}`;
-  const seg = (t) => { const sp = document.createElement('span'); sp.className = 'tb-seg'; sp.textContent = t; return sp; };
-  // 항목 단위로만 줄바꿈 ("10초"만 따로 떨어지지 않게)
-  banner.append(b, ' · ', seg(`${state.size}×${state.size}`), ' · ', seg(`🏆 ${state.linesToWin}줄`), ' · ', seg(`⏱️ ${state.turnSeconds}초`));
+  // 「항목 : 값」을 글자로, 항목 단위로만 줄바꿈
+  const rules = [
+    wordMode ? ['주제', state.topic || '(방장이 정하는 중)'] : ['숫자 범위', `${state.range.min} ~ ${state.range.max}`],
+    ['빙고 판', `${state.size} X ${state.size}`],
+    ['승리 조건', `${state.linesToWin} 빙고`],
+    ['타이머', `${state.turnSeconds}초`],
+    ['인원', `${state.players.length}/${state.maxPlayers}${state.spectators.length ? ` (관전 ${state.spectators.length})` : ''}`],
+  ];
+  rules.forEach(([k, v], i) => {
+    if (i) { const sep = document.createElement('span'); sep.className = 'tb-sep'; sep.textContent = '|'; banner.append(sep); }
+    const sp = document.createElement('span'); sp.className = 'tb-seg';
+    const val = document.createElement('strong'); val.textContent = v;
+    sp.append(`${k} : `, val);
+    banner.append(sp);
+  });
+  fixRuleSeparators();
 
   // 상태 메시지
   const status = $('status');
@@ -1047,7 +1043,7 @@ function render() {
     const what = wordMode ? '단어' : '숫자';
     const update = () => {
       const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
-      if (spectating) status.textContent = `👀 ${turnP?.name}님의 차례 (${left}초)`;
+      if (spectating) status.textContent = `관전 중 · ${turnP?.name}님의 차례 (${left}초)`;
       else if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
       else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
     };
@@ -1144,7 +1140,7 @@ function render() {
     } else if (!inLobby) {
       html += p.rank
         ? `<span class="badge win">${p.rank}등</span>`
-        : `<span class="dots">${'●'.repeat(Math.min(p.lines, state.linesToWin))}${'○'.repeat(Math.max(0, state.linesToWin - p.lines))}</span>`;
+        : `<span class="badge lines">${Math.min(p.lines, state.linesToWin)} / ${state.linesToWin} 빙고</span>`;
     }
     info.innerHTML = html;
     if (isHost && p.id !== socket.id) info.appendChild(kickBtn(p.id, p.name));
@@ -1159,7 +1155,7 @@ function render() {
     name.className = 'pname';
     name.textContent = sp.name;
     const info = document.createElement('span');
-    info.innerHTML = '<span class="badge">👀 관전</span>';
+    info.innerHTML = '<span class="badge">관전</span>';
     if (isHost) info.appendChild(kickBtn(sp.id, sp.name));
     li.append(name, info);
     list.appendChild(li);

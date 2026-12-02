@@ -45,15 +45,6 @@
       </div>
     </section>
 
-    <!-- 방 밖 전체 채팅: 게임을 하지 않아도 닉네임만 있으면 대화 -->
-    <section id="lobbyChatBox" class="lobby-chat hidden">
-      <h3>💬 전체 채팅 <small class="muted">방 밖에 있는 사람들과 대화해요</small></h3>
-      <div id="lobbyChatList" class="lobby-chat-list"></div>
-      <form id="lobbyChatForm" class="row">
-        <input id="lobbyChatInput" maxlength="100" placeholder="메시지 입력" autocomplete="off" />
-        <button>전송</button>
-      </form>
-    </section>
 
     <!-- 대기실 / 게임 -->
     <section id="room" class="screen hidden">
@@ -64,7 +55,6 @@
         </div>
         <div class="head-mid">
           <span id="memberCount" class="member-count"></span>
-          <span id="lockMark" class="member-count hidden">🔒</span>
         </div>
         <div class="head-btns">
           <button id="inviteBtn" class="small head-btn hidden">초대하기</button>
@@ -113,7 +103,7 @@
           </div>
           <div class="row topic-row range-row">
             <span class="range-label">비밀번호</span>
-            <input id="pwSettingInput" maxlength="20" placeholder="🔓 없음" autocomplete="off" />
+            <input id="pwSettingInput" maxlength="20" placeholder="비워두면 비밀번호 없음" autocomplete="off" />
           </div>
           <button id="saveSettingsBtn" class="primary save-settings">설정 저장</button>
         </div>

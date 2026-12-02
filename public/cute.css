@@ -317,3 +317,18 @@ body { word-break: keep-all; overflow-wrap: break-word; }
   .room-head .head-btn { padding: 4px 8px; font-size: .76rem; }
   .head-mid .member-count { font-size: .8rem; }
 }
+/* 게임 규칙 안내: 「항목 : 값」 | 구분 */
+#topicBanner { line-height: 1.7; }
+#topicBanner strong { font-size: inherit; color: #2b2b2b; }
+.tb-sep { color: #c4c4c4; margin: 0 8px; }
+.lock-badge { background: #2b2b2b; color: #fff; font-size: .72rem; vertical-align: middle; }
+@media (max-width: 380px) {
+  #topicBanner { font-size: .84rem; }
+  #topicBanner strong { font-size: inherit; }
+  .tb-sep { margin: 0 5px; }
+}
+/* 인원은 규칙 안내 줄로 옮김 (상단은 코드·복사·초대·나가기만) */
+.room-head .head-mid { visibility: hidden; }
+/* 배지: 어두운 테두리색이 배경으로 쓰이던 문제 수정 (글자가 안 보였음) */
+.badge { background: #efefef; color: #2b2b2b; }
+.badge.lines { background: #fff0f5; color: #e04b86; }
