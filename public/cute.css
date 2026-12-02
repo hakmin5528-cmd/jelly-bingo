@@ -382,3 +382,10 @@ input.switch:checked { background: #ff6fa5; }
 @keyframes dupShake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 .settings-body small.muted { font-size: .75rem; }
 .settings-hint { margin: -6px 0 0 calc(5.2em + 8px); font-size: .75rem; color: #8a8a8a; white-space: nowrap; }
+/* 방 설정 펼침 화살표: 글자 대신 선으로 그려 크게 */
+.settings-box > summary::after {
+  content: ''; flex-shrink: 0; width: 11px; height: 11px; margin: 0 6px 4px auto;
+  border-right: 3px solid #2b2b2b; border-bottom: 3px solid #2b2b2b; border-radius: 2px;
+  transform: rotate(45deg); transition: transform .25s cubic-bezier(.3,1.5,.5,1);
+}
+.settings-box[open] > summary::after { transform: translateY(5px) rotate(-135deg); }
