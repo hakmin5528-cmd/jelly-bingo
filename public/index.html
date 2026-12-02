@@ -143,6 +143,11 @@
             <button id="editWordsBtn">보드 수정</button>
             <button id="startBtn" class="primary">게임 시작</button>
           </div>
+          <!-- 주제 빙고: 지난 판에 다른 사람들이 쓴 단어 -->
+          <details id="lastRound" class="last-round hidden" open>
+            <summary>📋 지난 판 단어 <small id="lastRoundHint" class="muted"></small></summary>
+            <div id="lastRoundList"></div>
+          </details>
           <div id="endControls" class="controls hidden">
             <button id="lobbyBtn" class="primary">바로 대기실로</button>
           </div>

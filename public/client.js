@@ -142,9 +142,17 @@ function openCodeModal(prefill = '') {
 $('codeEnterBtn').onclick = () => openCodeModal();
 
 // ---------- 환경 설정 / 패치노트 ----------
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 // 최신 버전이 위로
 const PATCH_NOTES = [
+  {
+    version: '1.2',
+    items: [
+      '빙고 자동 처리, 보드 크기·승리 줄 수 설정',
+      '관전, 입장 요청, 초대, 강퇴, 전체 채팅 추가',
+      '주제 빙고 단어 유지·가져오기',
+    ],
+  },
   {
     version: '1.1',
     items: [
@@ -1043,6 +1051,8 @@ function render() {
     list.appendChild(li);
   }
 
+  renderLastRound(inLobby, spectating);
+
   // 호출된 항목
   const calledEl = $('calledList');
   calledEl.innerHTML = '';
@@ -1061,6 +1071,47 @@ function render() {
     log.appendChild(d);
   }
   log.scrollTop = log.scrollHeight;
+}
+
+// 주제 빙고: 지난 판에 다른 사람들이 쓴 단어 (불린 단어는 색으로 표시, 수정 중이면 눌러서 빈 칸에 추가)
+function renderLastRound(inLobby, spectating) {
+  const lr = state.lastRound;
+  const others = (lr?.boards || []).filter((b) => b.id !== socket.id);
+  const show = inLobby && !!lr && others.length > 0;
+  $('lastRound').classList.toggle('hidden', !show);
+  if (!show) return;
+  const editingNow = wordEditing && !spectating;
+  $('lastRoundHint').textContent = `주제: ${lr.topic || '-'} · 색칠된 단어는 지난 판에 불린 단어${editingNow ? ' · 누르면 빈 칸에 추가' : ''}`;
+  const called = new Set(lr.called.map(norm));
+  const mine = new Set(editingNow ? wordInputs().map((i) => norm(i.value)).filter(Boolean) : []);
+  const box = $('lastRoundList');
+  box.innerHTML = '';
+  for (const b of others) {
+    const sec = document.createElement('div');
+    sec.className = 'lr-player';
+    const head = document.createElement('div');
+    head.className = 'lr-name';
+    head.textContent = `${b.name}${b.rank ? ` · ${b.rank}등` : ''}`;
+    const chips = document.createElement('div');
+    chips.className = 'lr-words';
+    for (const w of b.words) {
+      const c = document.createElement(editingNow ? 'button' : 'span');
+      c.className = 'lr-chip' + (called.has(norm(w)) ? ' called' : '') + (mine.has(norm(w)) ? ' have' : '');
+      c.textContent = w;
+      if (editingNow) {
+        c.type = 'button';
+        c.onclick = () => {
+          const n = fillEmpty([w]);
+          if (!n) return toast(mine.has(norm(w)) ? '이미 내 보드에 있는 단어예요.' : '빈 칸이 없어요.');
+          c.classList.add('have');
+          mine.add(norm(w));
+        };
+      }
+      chips.appendChild(c);
+    }
+    sec.append(head, chips);
+    box.appendChild(sec);
+  }
 }
 
 function kickBtn(id, name) {

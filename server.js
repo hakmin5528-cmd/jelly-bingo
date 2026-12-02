@@ -168,6 +168,8 @@ function publicState(room, forId) {
     // 게임 종료 후 대기실로 자동 복귀까지 남은 시간
     resultMsLeft: room.resultEndsAt ? Math.max(0, room.resultEndsAt - Date.now()) : null,
     linesToWin: room.winLines,
+    // 지난 판 단어 (주제 빙고, 대기실에서만)
+    lastRound: room.mode === 'word' && room.state === 'lobby' ? room.lastRound || null : null,
     maxPlayers: MAX_PLAYERS,
     spectating,
     allowSpectate: room.allowSpectate,
@@ -308,6 +310,14 @@ function endGame(room) {
     x.p.finished = true;
     x.p.rank = i > 0 && x.lines === rest[i - 1].lines ? rest[i - 1].p.rank : base + i + 1;
   });
+  // 주제 빙고: 이번 판에 각자 쓴 단어를 남겨 다음 판 준비 때 참고할 수 있게 함
+  if (room.mode === 'word') {
+    room.lastRound = {
+      topic: room.topic,
+      called: [...room.called],
+      boards: room.players.filter((p) => p.board).map((p) => ({ id: p.id, name: p.name, rank: p.rank, words: [...p.board] })),
+    };
+  }
   if (rest.length === 1) addLog(room, `🏁 게임 종료! 마지막까지 남은 플레이어: ${rest[0].p.name}`);
   else addLog(room, '🏁 게임 종료!');
   // 잠시 결과를 보여준 뒤 같은 인원 그대로 대기실로

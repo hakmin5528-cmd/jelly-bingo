@@ -500,3 +500,15 @@ body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 �
 /* 예/아니요 팝업 */
 #confirm { z-index: 60; }
 .confirm-msg { margin: 0; white-space: pre-line; line-height: 1.6; color: var(--text); }
+
+/* ---------- 지난 판 단어 (주제 빙고) ---------- */
+.last-round { max-width: 520px; margin: 14px auto 0; background: var(--card); border-radius: 14px; padding: 10px 14px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+.last-round summary { cursor: pointer; font-size: 1rem; }
+.last-round summary small { display: block; font-size: .78rem; margin-top: 2px; }
+.lr-player { margin-top: 10px; }
+.lr-name { font-size: .9rem; color: var(--accent); margin-bottom: 4px; }
+.lr-words { display: flex; flex-wrap: wrap; gap: 5px; }
+.lr-chip { font-size: .82rem; padding: 3px 9px; border-radius: 999px; background: #f1f2f8; border: 1px solid var(--line); color: var(--text); }
+button.lr-chip { cursor: pointer; }
+.lr-chip.called { background: #fff1c2; border-color: #ffc94d; }
+.lr-chip.have { opacity: .4; text-decoration: line-through; }
