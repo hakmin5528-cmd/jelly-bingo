@@ -783,3 +783,11 @@ input.switch:checked { background: #ff6fa5; }
 #room.omok .settings-body .seg, #room.omok .settings-body #topicRow, #room.omok .settings-body #rangeRow,
 #room.omok .settings-body .range-row:has(#sizeInput), #room.omok .settings-body .range-row:has(#winInput),
 #room.omok #wordEditor, #room.omok #lastRound { display: none !important; }
+
+/* 제목 「젤리 미니게임」: 글자 사이 띄어쓰기 칸 + 통통 순서 */
+.hero h1 .ch:nth-child(3) { width: .35em; }
+.hero h1 .ch:nth-child(4) { animation-delay: .24s; } .hero h1 .ch:nth-child(5) { animation-delay: .36s; }
+.hero h1 .ch:nth-child(6) { animation-delay: .48s; } .hero h1 .ch:nth-child(7) { animation-delay: .6s; }
+@media (max-width: 380px) { .hero h1 { font-size: 2.4rem; } }
+/* 혼자 하기: 오목은 컴퓨터 1명 고정 */
+.solo-sheet.omok .solo-row.bots { display: none; }

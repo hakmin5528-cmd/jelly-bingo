@@ -115,16 +115,19 @@ document.querySelectorAll('#gamePick button').forEach((b) => {
 $('createBtn').onclick = () => openCreateModal();
 
 // ---------- 혼자 하기: 컴퓨터 수·난이도 고르고 바로 방 만들기 ----------
-const soloPick = { bots: 1, level: 'normal' };
+const soloPick = { game: 'bingo', bots: 1, level: 'normal' };
 try { Object.assign(soloPick, JSON.parse(localStorage.getItem('bingoSolo')) || {}); } catch {}
 $('soloBtn').onclick = () => {
   const name = getName();
   if (!name) return;
   const wrap = document.createElement('div');
   wrap.className = 'solo-sheet';
-  const group = (label, key, items) => {
+  const note = document.createElement('p');
+  note.className = 'muted solo-note';
+  let syncSolo = () => {};
+  const group = (label, key, items, cls = '') => {
     const row = document.createElement('div');
-    row.className = 'solo-row';
+    row.className = 'solo-row ' + cls;
     const t = document.createElement('div');
     t.className = 'solo-label';
     t.textContent = label;
@@ -135,24 +138,27 @@ $('soloBtn').onclick = () => {
       b.type = 'button';
       b.textContent = text;
       b.classList.toggle('on', soloPick[key] === val);
-      b.onclick = () => { soloPick[key] = val; seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+      b.onclick = () => { soloPick[key] = val; seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); syncSolo(); };
       seg.appendChild(b);
     }
     row.append(t, seg);
     wrap.appendChild(row);
   };
-  group('컴퓨터', 'bots', [[1, '1명'], [2, '2명'], [3, '3명']]);
+  group('게임', 'game', [['bingo', '빙고'], ['omok', '오목']], 'game');
+  group('컴퓨터', 'bots', [[1, '1명'], [2, '2명'], [3, '3명']], 'bots');
   group('난이도', 'level', [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]);
-  const note = document.createElement('p');
-  note.className = 'muted solo-note';
-  note.textContent = '숫자 빙고 · 5×5 · 3빙고 승리 (대기실에서 바꿀 수 있어요)';
+  syncSolo = () => {
+    wrap.classList.toggle('omok', soloPick.game === 'omok');
+    note.textContent = soloPick.game === 'omok' ? '오목 · 15×15 · 컴퓨터 1명과 대결 · 흑·백은 판마다 번갈아' : '숫자 빙고 · 5×5 · 3빙고 승리 (대기실에서 바꿀 수 있어요)';
+  };
+  syncSolo();
   const go = document.createElement('button');
   go.className = 'primary solo-go';
   go.textContent = '시작하기';
   go.onclick = () => {
     try { localStorage.setItem('bingoSolo', JSON.stringify(soloPick)); } catch {}
     $('sheet').classList.add('hidden');
-    socket.emit('createSolo', { name, bots: soloPick.bots, level: soloPick.level });
+    socket.emit('createSolo', { name, bots: soloPick.bots, level: soloPick.level, game: soloPick.game });
   };
   wrap.append(note, go);
   openSheet('혼자 하기', wrap);

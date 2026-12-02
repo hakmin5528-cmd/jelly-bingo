@@ -330,6 +330,69 @@ function omokNext(room) {
   startTurnTimer(room);
 }
 
+function omokPlace(room, p, i) {
+  const o = room.omok;
+  const c = o.black === p.id ? 'b' : 'w';
+  o.stones[i] = c;
+  o.last = i;
+  o.moves++;
+  const line = omokFive(o, i);
+  if (line) { o.winLine = line; endOmok(room, p, '오목 완성'); }
+  else if (!o.stones.includes('.')) endOmok(room, null);
+  else omokNext(room);
+}
+/**
+ * 오목 컴퓨터: 빈 칸마다 「내가 두면 얼마나 이어지나(공격)」와 「상대가 두면 얼마나 이어지나(수비)」를 점수로 매겨 고름
+ * - 쉬움: 돌 근처에서 점수를 약하게 보고 자주 엉뚱한 수
+ * - 보통: 공격·수비를 보지만 가끔 놓침
+ * - 어려움: 공격·수비 모두 끝까지 계산 (4목·열린 3목을 꼭 막음)
+ */
+function omokBotPick(room, bot) {
+  const o = room.omok, n = o.size;
+  const me = o.black === bot.id ? 'b' : 'w', op = me === 'b' ? 'w' : 'b';
+  const empty = [];
+  for (let i = 0; i < n * n; i++) if (o.stones[i] === '.') empty.push(i);
+  if (o.moves === 0) return Math.floor(n / 2) * n + Math.floor(n / 2);
+  // 돌 주변 2칸 이내만 후보
+  const near = empty.filter((i) => {
+    const r = Math.floor(i / n), c = i % n;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (rr >= 0 && rr < n && cc >= 0 && cc < n && o.stones[rr * n + cc] !== '.') return true;
+    }
+    return false;
+  });
+  const cand = near.length ? near : empty;
+  const lineScore = (i, color) => {
+    const r0 = Math.floor(i / n), c0 = i % n;
+    let total = 0;
+    for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+      let cnt = 1, open = 0;
+      for (const sgn of [1, -1]) {
+        let r = r0 + dr * sgn, c = c0 + dc * sgn;
+        while (r >= 0 && r < n && c >= 0 && c < n && o.stones[r * n + c] === color) { cnt++; r += dr * sgn; c += dc * sgn; }
+        if (r >= 0 && r < n && c >= 0 && c < n && o.stones[r * n + c] === '.') open++;
+      }
+      if (cnt >= 5) total += 1e6;
+      else if (cnt === 4) total += open === 2 ? 1e5 : open === 1 ? 1e4 : 0;
+      else if (cnt === 3) total += open === 2 ? 5e3 : open === 1 ? 400 : 0;
+      else if (cnt === 2) total += open === 2 ? 200 : open === 1 ? 40 : 0;
+      else total += open * 5;
+    }
+    return total;
+  };
+  const lvl = room.botLevel;
+  if (lvl === 'easy' && Math.random() < 0.45) return cand[Math.floor(Math.random() * cand.length)];
+  if (lvl === 'normal' && Math.random() < 0.12) return cand[Math.floor(Math.random() * cand.length)];
+  const defW = lvl === 'hard' ? 0.95 : lvl === 'normal' ? 0.8 : 0.4;
+  let best = [], bestScore = -Infinity;
+  for (const i of cand) {
+    const sc = lineScore(i, me) + lineScore(i, op) * defW + Math.random() * (lvl === 'hard' ? 1 : 30);
+    if (sc > bestScore) { bestScore = sc; best = [i]; } else if (sc === bestScore) best.push(i);
+  }
+  return best[Math.floor(Math.random() * best.length)];
+}
+
 // ---------- 혼자 하기: 컴퓨터 플레이어 ----------
 const BOT_NAMES = ['젤리봇', '말랑봇', '통통봇'];
 const BOT_LEVELS = { easy: '쉬움', normal: '보통', hard: '어려움' };
@@ -340,6 +403,7 @@ function randomBoard(room) {
   return shuffle(pool).slice(0, room.size * room.size);
 }
 function fillBotBoards(room) {
+  if (room.game === 'omok') return;
   for (const p of room.players) if (p.bot) p.board = randomBoard(room);
 }
 /**
@@ -386,6 +450,15 @@ function startTurnTimer(room) {
   clearTurnTimer(room);
   room.turnEndsAt = Date.now() + room.turnSeconds * 1000;
   const cur = room.players[room.turnIndex];
+  if (room.game === 'omok' && cur?.bot) {
+    const think = 700 + Math.random() * 900;
+    room.timer = setTimeout(() => {
+      if (room.state !== 'playing' || room.players[room.turnIndex] !== cur) return;
+      omokPlace(room, cur, omokBotPick(room, cur));
+      broadcast(room);
+    }, think);
+    return;
+  }
   if (room.game === 'omok') {
     room.timer = setTimeout(() => {
       if (room.state !== 'playing' || room.players[room.turnIndex] !== cur) return;
@@ -664,15 +737,17 @@ io.on('connection', (socket) => {
   };
 
   // 혼자 하기: 컴퓨터 1~3명과 숫자 빙고 (목록에 안 보이는 방)
-  socket.on('createSolo', ({ name, bots, level } = {}) => {
+  socket.on('createSolo', ({ name, bots, level, game } = {}) => {
     if (inAnyRoom()) return fail('이미 방에 참여 중입니다.');
     const code = makeCode();
     const n = SIZE_DEFAULT;
-    const count = cleanInt(bots, 1, 3) ?? 1;
+    const isOmok = game === 'omok';
+    const count = isOmok ? 1 : cleanInt(bots, 1, 3) ?? 1;
     room = {
       code,
       listId: crypto.randomBytes(8).toString('hex'),
       solo: true,
+      game: isOmok ? 'omok' : 'bingo',
       botLevel: BOT_LEVELS[level] ? level : 'normal',
       password: '',
       hostId: socket.id,
@@ -682,7 +757,7 @@ io.on('connection', (socket) => {
       size: n,
       winLines: Math.min(WIN_LINES_DEFAULT, maxLines(n)),
       range: { min: 1, max: Math.max(DEFAULT_RANGE.max, n * n * 2) },
-      turnSeconds: TURN_SECONDS_DEFAULT,
+      turnSeconds: isOmok ? OMOK_TURN_DEFAULT : TURN_SECONDS_DEFAULT,
       reactionCooldown: REACTION_COOLDOWN_DEFAULT,
       allowSpectate: false,
       allowRequests: false,
@@ -707,7 +782,7 @@ io.on('connection', (socket) => {
     fillBotBoards(room);
     socket.join(code);
     sendSession(p);
-    addLog(room, `혼자 하기 · 컴퓨터 ${count}명 (${BOT_LEVELS[room.botLevel]})`);
+    addLog(room, isOmok ? `혼자 하기 · 오목 · 컴퓨터 (${BOT_LEVELS[room.botLevel]})` : `혼자 하기 · 컴퓨터 ${count}명 (${BOT_LEVELS[room.botLevel]})`);
     broadcast(room);
   });
 
@@ -1114,14 +1189,7 @@ io.on('connection', (socket) => {
     const i = Number(idx);
     if (!Number.isInteger(i) || i < 0 || i >= o.stones.length) return;
     if (o.stones[i] !== '.') return fail('이미 돌이 있는 자리예요.');
-    const c = o.black === p.id ? 'b' : 'w';
-    o.stones[i] = c;
-    o.last = i;
-    o.moves++;
-    const line = omokFive(o, i);
-    if (line) { o.winLine = line; endOmok(room, p, '오목 완성'); }
-    else if (!o.stones.includes('.')) endOmok(room, null);
-    else omokNext(room);
+    omokPlace(room, p, i);
     broadcast(room);
   });
 
