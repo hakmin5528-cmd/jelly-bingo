@@ -476,3 +476,27 @@ body.has-react-bar #app { padding-bottom: 110px; } /* 하단 스티커 줄에 �
 .room-item.no-join:hover { border-color: transparent; }
 .room-item.no-join .room-main, .room-item.no-join .room-count { opacity: .6; }
 .watch-btn { padding: 3px 10px; font-size: .78rem; border-radius: 999px; }
+
+/* ---------- 방 옵션 (관전 허용 · 입장 요청 허용) ---------- */
+.opt-row { display: flex; flex-direction: row; align-items: center; gap: 10px; color: var(--text); cursor: pointer; }
+.opt-row span { display: flex; flex-direction: column; gap: 2px; font-size: .95rem; }
+.opt-row b { font-weight: 400; }
+.opt-row small { font-size: .78rem; }
+.opt-toggles { flex-wrap: wrap; gap: 14px; }
+.small-opt span { flex-direction: row; font-size: .9rem; }
+.create-rows { gap: 12px; }
+
+/* 방 머리 버튼, 방 목록 버튼 */
+.head-btns { display: flex; gap: 6px; }
+.room-btns { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* 강퇴 버튼 */
+.kick-btn {
+  margin-left: 6px; padding: 2px 8px; font-size: .72rem; border-radius: 999px;
+  border-color: #ffd2c4; color: #c2410c; background: #fff7f3;
+}
+.kick-btn:hover { border-color: #c2410c; }
+
+/* 예/아니요 팝업 */
+#confirm { z-index: 60; }
+.confirm-msg { margin: 0; white-space: pre-line; line-height: 1.6; color: var(--text); }

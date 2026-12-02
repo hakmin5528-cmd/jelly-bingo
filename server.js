@@ -7,6 +7,8 @@ const { Server } = require('socket.io');
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;
 const MAX_SPECTATORS = 20;
+const REQUEST_TIMEOUT_MS = 30000; // 입장 요청·초대에 답을 기다리는 시간
+const GRANT_MS = 60000; // 수락 후 실제 입장까지 유효한 시간
 // 보드 크기 n×n (방장이 설정)
 const SIZE_DEFAULT = 5;
 const SIZE_MIN = 3;
@@ -41,6 +43,19 @@ app.use('/fonts', express.static(path.join(__dirname, 'node_modules/@fontsource'
 const rooms = new Map();
 /** 방 밖(홈·방 찾기 화면) 채팅 */
 const lobbyChat = [];
+/** 방 밖에서 기다리는 사용자의 닉네임 (socket.id → name). 초대 목록에 사용 */
+const waitingNames = new Map();
+function waitingUsers() {
+  const ids = io.sockets.adapter.rooms.get('browse') || new Set();
+  return [...ids].filter((id) => waitingNames.get(id)).map((id) => ({ id, name: waitingNames.get(id) }));
+}
+
+/** 방장이 수락·초대한 사람에게 주는 1회용 입장권 */
+function makeGrant(room, socketId) {
+  const token = crypto.randomBytes(12).toString('hex');
+  room.grants.set(token, { socketId, at: Date.now() });
+  return token;
+}
 
 // ---------- 유틸 ----------
 function makeCode() {
@@ -155,6 +170,8 @@ function publicState(room, forId) {
     linesToWin: room.winLines,
     maxPlayers: MAX_PLAYERS,
     spectating,
+    allowSpectate: room.allowSpectate,
+    allowRequests: room.allowRequests,
     spectators: room.spectators.map((s) => ({ id: s.id, name: s.name })),
     players: room.players.map((p) => ({
       id: p.id,
@@ -201,6 +218,8 @@ function roomList() {
       topic: r.topic,
       size: r.size,
       winLines: r.winLines,
+      allowSpectate: r.allowSpectate,
+      allowRequests: r.allowRequests,
     }))
     .sort((a, b) => order[a.state] - order[b.state] || b.count - a.count);
 }
@@ -428,6 +447,8 @@ io.on('connection', (socket) => {
   const ackOf = (ack) => (typeof ack === 'function' ? ack : () => {});
   const me = () => room && room.players.find((p) => p.id === socket.id);
   const spec = () => room && room.spectators.find((s) => s.id === socket.id);
+  // 지금 실제로 어떤 방의 플레이어·관전자인지 (강퇴·방 닫힘 후엔 false)
+  const inAnyRoom = () => !!(room && rooms.get(room.code) === room && (me() || spec()));
   const sendSession = (p) => {
     socket.leave('browse');
     socket.emit('session', { code: room.code, key: p.key });
@@ -436,14 +457,20 @@ io.on('connection', (socket) => {
   notifyBrowse(); // 접속자 수 갱신
 
   // 홈·방 찾기 화면 구독 (방 목록 + 방 밖 채팅)
-  socket.on('browse', () => {
-    if (room && rooms.get(room.code) === room) return;
+  socket.on('browse', ({ name } = {}) => {
+    if (inAnyRoom()) return;
     room = null;
+    if (name) waitingNames.set(socket.id, cleanName(name));
     socket.join('browse');
     socket.emit('rooms', browseInfo());
     socket.emit('lobbyChatHistory', lobbyChat);
   });
   socket.on('unbrowse', () => socket.leave('browse'));
+  // 닉네임 등록 (초대받을 수 있도록)
+  socket.on('setName', (name) => {
+    const n = String(name || '').trim().slice(0, 12);
+    if (n) waitingNames.set(socket.id, n); else waitingNames.delete(socket.id);
+  });
 
   // 방 밖 채팅: 닉네임만 있으면 게임을 하지 않아도 대화 가능
   let lastChatAt = 0;
@@ -467,8 +494,8 @@ io.on('connection', (socket) => {
     fn(...args);
   };
 
-  socket.on('createRoom', ({ name, password, turnSeconds, size, winLines } = {}) => {
-    if (room && rooms.get(room.code) === room) return fail('이미 방에 참여 중입니다.');
+  socket.on('createRoom', ({ name, password, turnSeconds, size, winLines, allowSpectate = true, allowRequests = true } = {}) => {
+    if (inAnyRoom()) return fail('이미 방에 참여 중입니다.');
     const code = makeCode();
     const n = cleanInt(size, SIZE_MIN, SIZE_MAX) ?? SIZE_DEFAULT;
     room = {
@@ -483,6 +510,10 @@ io.on('connection', (socket) => {
       winLines: cleanInt(winLines, 1, maxLines(n)) ?? Math.min(WIN_LINES_DEFAULT, maxLines(n)),
       range: { min: 1, max: Math.max(DEFAULT_RANGE.max, n * n * 2) },
       turnSeconds: cleanInt(turnSeconds, TURN_SECONDS_MIN, TURN_SECONDS_MAX) ?? TURN_SECONDS_DEFAULT,
+      allowSpectate: !!allowSpectate, // 관전 허용
+      allowRequests: !!allowRequests, // 입장 요청 허용
+      grants: new Map(), // 수락·초대로 받은 1회용 입장권
+      banned: new Set(), // 강퇴된 소켓
       players: [],
       spectators: [],
       called: [],
@@ -501,30 +532,40 @@ io.on('connection', (socket) => {
   });
 
   // 입장: 코드(code) 또는 방 찾기 목록의 id(roomId) 중 하나로. spectate: true 면 관전
-  socket.on('joinRoom', ({ code, roomId, name, password, spectate } = {}, ack) => {
+  // grant: 방장이 입장 요청을 수락했거나 초대해서 받은 입장권 → 비밀번호·인원·진행 중 제한 없이 입장
+  //        (대기실이고 자리가 있으면 플레이어, 아니면 관전자)
+  socket.on('joinRoom', ({ code, roomId, name, password, spectate, grant } = {}, ack) => {
     const reply = ackOf(ack);
     const reject = (error, extra = {}) => { if (!extra.needPassword) fail(error); reply({ ok: false, error, ...extra }); };
-    if (room && rooms.get(room.code) === room) return reject('이미 방에 참여 중입니다.');
+    if (inAnyRoom()) return reject('이미 방에 참여 중입니다.');
     room = null;
     const target = roomId
       ? [...rooms.values()].find((r) => r.listId === String(roomId))
       : rooms.get(String(code || '').trim().toUpperCase());
     if (!target) return reject('방을 찾을 수 없습니다.');
-    if (spectate) {
+    if (target.banned.has(socket.id)) return reject('이 방에서 강퇴되어 들어갈 수 없어요.');
+    const g = grant && target.grants.get(String(grant));
+    const granted = g && g.socketId === socket.id && Date.now() - g.at < GRANT_MS;
+    if (grant && !granted) return reject('입장 허가가 만료되었어요. 다시 요청해 주세요.');
+    if (granted) {
+      target.grants.delete(String(grant));
+      spectate = !(target.state === 'lobby' && target.players.length < MAX_PLAYERS);
+    } else if (spectate) {
+      if (!target.allowSpectate) return reject('이 방은 관전을 허용하지 않아요.');
       if (target.spectators.length >= MAX_SPECTATORS) return reject(`관전 인원이 가득 찼습니다. (최대 ${MAX_SPECTATORS}명)`);
     } else {
-      if (target.state !== 'lobby') return reject('이미 게임이 진행 중입니다. 「관전」으로 들어갈 수 있어요.');
+      if (target.state !== 'lobby') return reject(target.allowSpectate ? '이미 게임이 진행 중입니다. 「관전」으로 들어갈 수 있어요.' : '이미 게임이 진행 중입니다.');
       if (target.players.length >= MAX_PLAYERS) return reject(`방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
     }
     // 비밀번호는 방 찾기 목록(roomId)으로 들어올 때만 확인.
     // 코드는 목록에 공개되지 않으므로, 코드를 아는 사람은 초대받은 것으로 보고 바로 입장.
-    if (target.password && roomId) {
+    if (!granted && target.password && roomId) {
       if (password == null || password === '') return reject('비밀번호가 필요한 방입니다.', { needPassword: true });
       if (String(password).trim() !== target.password) {
         return reject('비밀번호가 틀렸습니다.', { needPassword: true, wrong: true });
       }
     }
-    reply({ ok: true });
+    reply({ ok: true, spectate: !!spectate });
     room = target;
     socket.leave('browse');
     socket.join(room.code);
@@ -538,6 +579,93 @@ io.on('connection', (socket) => {
       addLog(room, `${cleanName(name)}님이 입장했습니다.`);
     }
     broadcast(room);
+  });
+
+  // ---------- 입장 요청 (방 밖 사용자 → 방장) ----------
+  const myRequests = new Map(); // roomCode → timer
+  socket.on('requestJoin', ({ roomId, name } = {}, ack) => {
+    const reply = ackOf(ack);
+    if (inAnyRoom()) return reply({ ok: false, error: '이미 방에 참여 중입니다.' });
+    const target = [...rooms.values()].find((r) => r.listId === String(roomId));
+    if (!target) return reply({ ok: false, error: '방을 찾을 수 없습니다.' });
+    if (!target.allowRequests) return reply({ ok: false, error: '이 방은 입장 요청을 받지 않아요.' });
+    if (target.banned.has(socket.id)) return reply({ ok: false, error: '이 방에서 강퇴되어 들어갈 수 없어요.' });
+    if (myRequests.has(target.code)) return reply({ ok: false, error: '이미 요청을 보냈어요. 방장의 답을 기다려 주세요.' });
+    const n = cleanName(name);
+    const timer = setTimeout(() => {
+      myRequests.delete(target.code);
+      io.to(target.hostId).emit('joinRequestCancel', { reqId: socket.id });
+      socket.emit('requestResult', { ok: false, reason: 'timeout' });
+    }, REQUEST_TIMEOUT_MS);
+    myRequests.set(target.code, timer);
+    target.pendingRequests = target.pendingRequests || new Map();
+    target.pendingRequests.set(socket.id, { name: n, cancel: () => { clearTimeout(timer); myRequests.delete(target.code); } });
+    io.to(target.hostId).emit('joinRequest', { reqId: socket.id, name: n, playing: target.state !== 'lobby' });
+    reply({ ok: true });
+  });
+
+  // 방장: 입장 요청 수락 / 거절
+  socket.on('answerRequest', ({ reqId, accept } = {}) => {
+    if (!room || !me() || room.hostId !== socket.id) return;
+    const req = room.pendingRequests?.get(reqId);
+    if (!req) return fail('이미 취소된 요청이에요.');
+    room.pendingRequests.delete(reqId);
+    req.cancel();
+    if (!accept) {
+      io.to(reqId).emit('requestResult', { ok: false, reason: 'declined' });
+      return;
+    }
+    const grant = makeGrant(room, reqId);
+    io.to(reqId).emit('requestResult', { ok: true, roomId: room.listId, grant });
+  });
+
+  // ---------- 초대 (방장 → 방 밖 사용자) ----------
+  socket.on('waitingUsers', (_, ack) => {
+    const reply = ackOf(ack);
+    if (!room || !me() || room.hostId !== socket.id) return reply({ ok: false });
+    reply({ ok: true, users: waitingUsers().filter((u) => !room.banned.has(u.id)) });
+  });
+  socket.on('invite', ({ targetId } = {}, ack) => {
+    const reply = ackOf(ack);
+    if (!room || !me() || room.hostId !== socket.id) return reply({ ok: false });
+    if (!waitingUsers().some((u) => u.id === targetId)) return reply({ ok: false, error: '그 사용자는 지금 초대할 수 없어요.' });
+    if (room.banned.has(targetId)) return reply({ ok: false, error: '강퇴한 사용자는 초대할 수 없어요.' });
+    const grant = makeGrant(room, targetId);
+    io.to(targetId).emit('invited', {
+      fromId: socket.id, hostName: me().name, roomId: room.listId, grant,
+      mode: room.mode, topic: room.topic, playing: room.state !== 'lobby',
+    });
+    reply({ ok: true });
+  });
+  // 초대받은 사람이 거절하면 방장에게 알림
+  socket.on('declineInvite', ({ fromId } = {}) => {
+    const n = waitingNames.get(socket.id) || '상대방';
+    io.to(fromId).emit('errorMsg', `${n}님이 초대를 거절했어요.`);
+  });
+
+  // ---------- 강퇴 (방장) ----------
+  socket.on('kick', ({ targetId } = {}, ack) => {
+    const reply = ackOf(ack);
+    if (!room || !me() || room.hostId !== socket.id) return reply({ ok: false });
+    if (targetId === socket.id) return reply({ ok: false, error: '자기 자신은 강퇴할 수 없어요.' });
+    const r = room;
+    const p = r.players.find((x) => x.id === targetId);
+    const s = r.spectators.find((x) => x.id === targetId);
+    if (!p && !s) return reply({ ok: false, error: '방에 없는 사용자예요.' });
+    r.banned.add(targetId);
+    const target = io.sockets.sockets.get(targetId);
+    target?.leave(r.code);
+    io.to(targetId).emit('kicked', '방장에 의해 강퇴되었어요.');
+    if (p) {
+      addLog(r, `🚫 ${p.name}님이 강퇴되었습니다.`);
+      if (p.dropTimer) clearTimeout(p.dropTimer);
+      removePlayer(r, targetId); // 로그 "나갔습니다" 포함, broadcast
+    } else {
+      r.spectators = r.spectators.filter((x) => x !== s);
+      addLog(r, `🚫 관전자 ${s.name}님이 강퇴되었습니다.`);
+      broadcast(r);
+    }
+    reply({ ok: true });
   });
 
   // 관전자 → 플레이어로 참가 (대기실에서 자리가 있을 때)
@@ -559,7 +687,7 @@ io.on('connection', (socket) => {
   // 새로고침·일시적 연결 끊김 후 원래 자리로 복귀 (플레이어만)
   socket.on('resume', ({ code, key } = {}, ack) => {
     const reply = ackOf(ack);
-    if (room && rooms.get(room.code) === room) return reply({ ok: true });
+    if (inAnyRoom()) return reply({ ok: true });
     const target = rooms.get(String(code || '').toUpperCase());
     const p = target && target.players.find((x) => x.key === key);
     if (!p) return reply({ ok: false });
@@ -588,7 +716,7 @@ io.on('connection', (socket) => {
   });
 
   // 방장: 게임 모드 / 주제 / 숫자 범위 / 보드 크기 / 승리 줄 수 / 차례 시간 / 비밀번호
-  socket.on('setSettings', ({ mode, topic, password, range, turnSeconds, size, winLines } = {}, ack) => {
+  socket.on('setSettings', ({ mode, topic, password, range, turnSeconds, size, winLines, allowSpectate, allowRequests } = {}, ack) => {
     const reply = ackOf(ack);
     if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return reply({ ok: false });
     const reject = (error) => { fail(error); reply({ ok: false, error }); };
@@ -636,6 +764,14 @@ io.on('connection', (socket) => {
     if (t !== room.turnSeconds) {
       room.turnSeconds = t;
       addLog(room, `⏱️ 차례 시간: ${t}초`);
+    }
+    if (typeof allowSpectate === 'boolean' && allowSpectate !== room.allowSpectate) {
+      room.allowSpectate = allowSpectate;
+      addLog(room, allowSpectate ? '👀 관전을 허용합니다.' : '👀 관전을 허용하지 않습니다.');
+    }
+    if (typeof allowRequests === 'boolean' && allowRequests !== room.allowRequests) {
+      room.allowRequests = allowRequests;
+      addLog(room, allowRequests ? '🙋 입장 요청을 받습니다.' : '🙋 입장 요청을 받지 않습니다.');
     }
     if (typeof password === 'string') {
       const pw = cleanPassword(password);
@@ -793,6 +929,13 @@ io.on('connection', (socket) => {
   // 연결 끊김: 플레이어는 바로 내보내지 않고 일정 시간 자리를 유지. 관전자는 바로 퇴장
   socket.on('disconnect', () => {
     notifyBrowse(); // 접속자 수 갱신
+    waitingNames.delete(socket.id);
+    // 답을 기다리던 입장 요청 취소 → 방장 팝업도 닫힘
+    for (const [code, t] of myRequests) {
+      clearTimeout(t);
+      const r = rooms.get(code);
+      if (r) { r.pendingRequests?.delete(socket.id); io.to(r.hostId).emit('joinRequestCancel', { reqId: socket.id }); }
+    }
     if (!room) return;
     if (leaveAsSpectator()) { room = null; return; }
     const p = me();

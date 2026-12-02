@@ -60,7 +60,10 @@
           <button id="copyBtn" class="ghost small">복사</button>
           <span id="memberCount" class="member-count"></span>
           <span id="lockMark" class="member-count hidden">🔒</span></div>
-        <button id="leaveBtn" class="ghost small">나가기</button>
+        <div class="head-btns">
+          <button id="inviteBtn" class="small hidden">👋 초대</button>
+          <button id="leaveBtn" class="ghost small">나가기</button>
+        </div>
       </header>
 
       <!-- 방장 설정 (대기실) -->
@@ -94,6 +97,10 @@
           <input id="turnSecInput" type="number" inputmode="numeric" min="5" max="30" step="1" />
           <span>초</span>
           <button id="turnSecBtn">시간 저장</button>
+        </div>
+        <div class="row topic-row opt-toggles">
+          <label class="opt-row small-opt"><input id="setSpectate" type="checkbox" class="switch" /><span>👀 관전 허용</span></label>
+          <label class="opt-row small-opt"><input id="setRequests" type="checkbox" class="switch" /><span>🙋 입장 요청 허용</span></label>
         </div>
         <div class="row topic-row">
           <input id="pwSettingInput" maxlength="20" placeholder="🔓 비밀번호 없음" autocomplete="off" />
@@ -173,22 +180,15 @@
       <p id="modalDesc" class="muted"></p>
       <input id="modalInput" type="password" maxlength="20" autocomplete="off" />
       <label id="modalShowRow" class="check"><input id="modalShow" type="checkbox" /> 비밀번호 보기</label>
-      <!-- 방 만들기에서만 표시: 보드 크기 · 승리 조건 · 차례 시간 -->
+      <!-- 방 만들기에서만 표시: 관전 허용 · 입장 요청 허용 -->
       <div id="modalCreateRows" class="create-rows hidden">
-        <label class="turn-row">
-          <span>보드 크기</span>
-          <input id="modalSize" type="number" inputmode="numeric" min="3" max="7" step="1" value="5" />
-          <span>× <span id="modalSizeEcho">5</span> <small class="muted">(3~7)</small></span>
+        <label class="opt-row">
+          <input id="modalSpectate" type="checkbox" class="switch" checked />
+          <span><b>👀 관전 허용</b><small class="muted">게임 중에도, 인원이 가득 차도 구경할 수 있어요</small></span>
         </label>
-        <label class="turn-row">
-          <span>승리 조건</span>
-          <input id="modalWin" type="number" inputmode="numeric" min="1" step="1" value="3" />
-          <span>줄 빙고 <small id="modalWinHint" class="muted">(1~12)</small></span>
-        </label>
-        <label class="turn-row">
-          <span>차례 시간</span>
-          <input id="modalTurn" type="number" inputmode="numeric" min="5" max="30" step="1" value="10" />
-          <span>초 <small class="muted">(5~30초)</small></span>
+        <label class="opt-row">
+          <input id="modalRequests" type="checkbox" class="switch" checked />
+          <span><b>🙋 입장 요청 허용</b><small class="muted">방 밖 사용자가 입장을 요청하면 방장이 수락/거절해요</small></span>
         </label>
       </div>
       <p id="modalError" class="modal-error"></p>
@@ -198,7 +198,18 @@
       </div>
     </form>
   </div>
-  <!-- 정보 팝업: 환경 설정 / 패치노트 -->
+  <!-- 예/아니요 확인 팝업: 입장 요청 · 초대 · 강퇴 -->
+  <div id="confirm" class="modal-bg hidden">
+    <div class="modal">
+      <h3 id="confirmTitle"></h3>
+      <p id="confirmMsg" class="confirm-msg"></p>
+      <div class="row two">
+        <button id="confirmNo"></button>
+        <button id="confirmYes" class="primary"></button>
+      </div>
+    </div>
+  </div>
+  <!-- 정보 팝업: 환경 설정 / 패치노트 / 초대 목록 -->
   <div id="sheet" class="modal-bg hidden">
     <div class="modal">
       <h3 id="sheetTitle"></h3>

@@ -22,6 +22,13 @@ const norm = (v) => String(v).normalize('NFC').replace(/\s+/g, '').toLowerCase()
 
 // ---------- 홈 ----------
 $('nameInput').value = localStorage.getItem('bingoName') || '';
+// 방 밖 화면 구독: 닉네임도 함께 보내 초대 목록에 보이게 함
+const emitBrowse = () => socket.emit('browse', { name: $('nameInput').value.trim() });
+let nameTimer;
+$('nameInput').addEventListener('input', () => {
+  clearTimeout(nameTimer);
+  nameTimer = setTimeout(() => socket.emit('setName', $('nameInput').value.trim()), 400);
+});
 const getName = () => {
   const name = $('nameInput').value.trim();
   if (!name) { toast('닉네임을 입력하세요.'); return null; }
@@ -31,13 +38,11 @@ const getName = () => {
 // ---------- 팝업 (비밀번호 입력 / 방 만들기) ----------
 let modalOk = null;
 function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, create = null, onOk }) {
-  // create: 방 만들기에서 보드 크기·승리 줄 수·차례 시간 입력칸 표시 (값 = 초기값)
+  // create: 방 만들기에서 관전 허용·입장 요청 허용 체크 표시
   $('modalCreateRows').classList.toggle('hidden', create === null);
   if (create) {
-    $('modalSize').value = create.size;
-    $('modalWin').value = create.win;
-    $('modalTurn').value = create.turn;
-    syncCreateHints();
+    $('modalSpectate').checked = create.spectate;
+    $('modalRequests').checked = create.requests;
   }
   $('modalTitle').textContent = title;
   $('modalDesc').textContent = desc;
@@ -75,16 +80,9 @@ const maxLines = (n) => 2 * n + 2; // 가로 n + 세로 n + 대각선 2
 const intIn = (v, min, max) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
 const validTurn = (v) => intIn(v, TURN_MIN, TURN_MAX);
 
-// 보드 크기에 따라 승리 줄 수의 최대값 안내
-function syncCreateHints() {
-  const n = intIn($('modalSize').value, SIZE_MIN, SIZE_MAX);
-  $('modalSizeEcho').textContent = n ?? '?';
-  $('modalWinHint').textContent = n ? `(1~${maxLines(n)})` : '';
-  if (n) $('modalWin').max = maxLines(n);
-}
-$('modalSize').addEventListener('input', syncCreateHints);
-
-function openCreateModal({ password = '', create = { size: SIZE_DEFAULT, win: WIN_DEFAULT, turn: TURN_DEFAULT }, error = '' } = {}) {
+// 방 만들기: 비밀번호(선택) + 관전 허용 + 입장 요청 허용
+// (보드 크기·승리 줄 수·차례 시간은 대기실의 방장 설정에서 변경)
+function openCreateModal({ password = '', create = { spectate: true, requests: true }, error = '' } = {}) {
   const name = getName();
   if (!name) return;
   openModal({
@@ -96,16 +94,11 @@ function openCreateModal({ password = '', create = { size: SIZE_DEFAULT, win: WI
     error,
     create,
     onOk: (pw) => {
-      const raw = { size: $('modalSize').value, win: $('modalWin').value, turn: $('modalTurn').value };
-      const size = intIn(raw.size, SIZE_MIN, SIZE_MAX);
-      const win = size && intIn(raw.win, 1, maxLines(size));
-      const t = validTurn(raw.turn);
-      // 범위를 벗어나면 다시 열어서 안내 (입력한 값은 유지)
-      const err = !size ? `보드 크기는 ${SIZE_MIN}~${SIZE_MAX} 사이로 입력하세요.`
-        : !win ? `${size}×${size} 보드는 1~${maxLines(size)}줄 빙고까지 정할 수 있어요.`
-        : t === null ? `차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.` : '';
-      if (err) return openCreateModal({ password: pw, create: raw, error: err });
-      socket.emit('createRoom', { name, password: pw, turnSeconds: t, size, winLines: win });
+      socket.emit('createRoom', {
+        name, password: pw,
+        allowSpectate: $('modalSpectate').checked,
+        allowRequests: $('modalRequests').checked,
+      });
     },
   });
 }
@@ -227,7 +220,7 @@ let browseData = { rooms: [], online: 0, playing: 0 };
 const openBrowse = () => {
   if (!getName()) return $('nameInput').focus();
   view = 'browse';
-  socket.emit('browse');
+  emitBrowse();
   render();
   if (inviteCode) {
     openCodeModal(inviteCode);
@@ -312,17 +305,144 @@ function renderBrowse() {
     const badge = document.createElement('span');
     badge.className = 'badge ' + (canJoin ? 'win' : '');
     badge.textContent = r.state === 'playing' ? '게임 중' : r.state === 'ended' ? '결과 확인 중' : full ? '가득 참' : '참여 가능';
-    // 게임 중인 방도 관전 가능
-    const watch = document.createElement('button');
-    watch.className = 'small watch-btn';
-    watch.textContent = '👀 관전';
-    watch.onclick = (e) => { e.stopPropagation(); joinFromList(r, true); };
-    side.append(count, badge, watch);
+    side.append(count, badge);
+    const btns = document.createElement('div');
+    btns.className = 'room-btns';
+    // 관전 허용한 방만 관전 (게임 중·인원 가득이어도 가능)
+    if (r.allowSpectate) {
+      const watch = document.createElement('button');
+      watch.className = 'small watch-btn';
+      watch.textContent = '👀 관전';
+      watch.onclick = (e) => { e.stopPropagation(); joinFromList(r, true); };
+      btns.appendChild(watch);
+    }
+    // 바로 들어갈 수 없는 방(게임 중·가득 참·비밀번호)에는 입장 요청
+    if (r.allowRequests && (!canJoin || r.locked)) {
+      const ask = document.createElement('button');
+      ask.className = 'small watch-btn';
+      ask.textContent = '🙋 입장 요청';
+      ask.onclick = (e) => { e.stopPropagation(); requestJoin(r); };
+      btns.appendChild(ask);
+    }
+    if (btns.children.length) side.appendChild(btns);
 
     li.append(main, side);
     if (canJoin) li.onclick = () => joinFromList(r);
     list.appendChild(li);
   }
+}
+
+// ---------- 예/아니요 확인 팝업 (여러 개면 차례로) ----------
+const confirmQueue = [];
+let confirmCur = null;
+function confirmBox({ id = null, title, message, yes = '예', no = '아니요' }) {
+  return new Promise((resolve) => {
+    confirmQueue.push({ id, title, message, yes, no, resolve });
+    if (!confirmCur) nextConfirm();
+  });
+}
+function nextConfirm() {
+  confirmCur = confirmQueue.shift() || null;
+  if (!confirmCur) return $('confirm').classList.add('hidden');
+  $('confirmTitle').textContent = confirmCur.title;
+  $('confirmMsg').textContent = confirmCur.message;
+  $('confirmYes').textContent = confirmCur.yes;
+  $('confirmNo').textContent = confirmCur.no;
+  $('confirm').classList.remove('hidden');
+}
+function answerConfirm(v) {
+  const c = confirmCur;
+  if (!c) return;
+  nextConfirm();
+  c.resolve(v);
+}
+$('confirmYes').onclick = () => answerConfirm(true);
+$('confirmNo').onclick = () => answerConfirm(false);
+// 상대가 취소한 요청은 팝업에서 지움
+function dropConfirm(id) {
+  const i = confirmQueue.findIndex((c) => c.id === id);
+  if (i >= 0) confirmQueue.splice(i, 1);
+  if (confirmCur?.id === id) { toast('상대가 요청을 취소했어요.'); answerConfirm(null); }
+}
+
+// 입장 요청 (방 밖 → 방장)
+function requestJoin(r) {
+  const name = getName();
+  if (!name) return;
+  socket.emit('requestJoin', { roomId: r.id, name }, (res) => {
+    if (!res?.ok) return toast(res?.error || '요청을 보내지 못했어요.');
+    toast(`${r.hostName}님에게 입장을 요청했어요. (30초 동안 기다려요)`);
+  });
+}
+socket.on('requestResult', (res) => {
+  if (res.ok) {
+    toast('방장이 입장을 수락했어요!');
+    tryJoin({ roomId: res.roomId, grant: res.grant });
+  } else {
+    toast(res.reason === 'declined' ? '방장이 입장 요청을 거절했어요.' : '방장이 답하지 않아 요청이 취소됐어요.');
+  }
+});
+// 방장: 입장 요청 팝업
+socket.on('joinRequest', async ({ reqId, name, playing }) => {
+  const ok = await confirmBox({
+    id: reqId,
+    title: '🙋 입장 요청',
+    message: `「${name}」님이 입장을 요청하셨습니다. 수락하시겠습니까?${playing ? '\n(게임 중이라 관전자로 들어와요)' : ''}`,
+  });
+  if (ok === null) return;
+  socket.emit('answerRequest', { reqId, accept: ok });
+});
+socket.on('joinRequestCancel', ({ reqId }) => dropConfirm(reqId));
+
+// 초대받음 (방장 → 방 밖 사용자)
+socket.on('invited', async ({ fromId, hostName, roomId, grant, mode, topic, playing }) => {
+  if (state) return; // 이미 방에 있으면 무시
+  const what = mode === 'word' ? `주제 빙고${topic ? ` · ${topic}` : ''}` : '숫자 빙고';
+  const ok = await confirmBox({
+    title: '👋 초대가 왔어요',
+    message: `「${hostName}」님이 방에 초대했어요. (${what})${playing ? '\n지금은 게임 중이라 관전자로 들어가요.' : ''}\n입장하시겠습니까?`,
+  });
+  if (ok) tryJoin({ roomId, grant });
+  else socket.emit('declineInvite', { fromId });
+});
+
+// 방장: 방 밖 사용자 초대하기
+function openInviteSheet() {
+  socket.emit('waitingUsers', null, (res) => {
+    const wrap = document.createElement('div');
+    const users = res?.users || [];
+    if (!users.length) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = '지금 방 밖에서 기다리는 사용자가 없어요.';
+      wrap.appendChild(p);
+    }
+    for (const u of users) {
+      const row = document.createElement('div');
+      row.className = 'setting-row';
+      const n = document.createElement('div');
+      n.textContent = u.name;
+      const b = document.createElement('button');
+      b.className = 'small primary';
+      b.textContent = '초대';
+      b.onclick = () => socket.emit('invite', { targetId: u.id }, (r) => {
+        if (!r?.ok) return toast(r?.error || '초대하지 못했어요.');
+        b.disabled = true;
+        b.textContent = '보냄';
+        toast(`${u.name}님에게 초대를 보냈어요.`);
+      });
+      row.append(n, b);
+      wrap.appendChild(row);
+    }
+    openSheet('👋 초대하기 (방 밖 사용자)', wrap);
+  });
+}
+$('inviteBtn').onclick = openInviteSheet;
+
+// 방장: 강퇴
+async function kickUser(id, name) {
+  const ok = await confirmBox({ title: '🚫 강퇴', message: `「${name}」님을 강퇴할까요?\n강퇴하면 이 방에 다시 들어올 수 없어요.`, yes: '강퇴', no: '취소' });
+  if (ok) socket.emit('kick', { targetId: id }, (r) => r?.ok ? toast(`${name}님을 강퇴했어요.`) : toast(r?.error || '강퇴하지 못했어요.'));
 }
 
 // 초대 링크(?room=코드)로 들어오면, 「방 찾기」를 눌렀을 때 코드 입력 창에 미리 채워줌
@@ -338,6 +458,8 @@ $('shuffleBtn').onclick = () => socket.emit('shuffleBoard');
 $('startBtn').onclick = () => socket.emit('startGame');
 $('lobbyBtn').onclick = () => socket.emit('backToLobby');
 $('editWordsBtn').onclick = () => { wordEditing = true; wordGridBuilt = false; render(); };
+$('setSpectate').onchange = () => socket.emit('setSettings', { allowSpectate: $('setSpectate').checked });
+$('setRequests').onchange = () => socket.emit('setSettings', { allowRequests: $('setRequests').checked });
 $('joinPlayBtn').onclick = () => socket.emit('joinAsPlayer', null, (res) => res?.ok ? toast('게임에 참가했어요!') : res?.error && toast(res.error));
 $('sizeBtn').onclick = () => {
   const size = intIn($('sizeInput').value, SIZE_MIN, SIZE_MAX);
@@ -502,7 +624,7 @@ const resetToHome = () => {
   clearSession();
   state = null; editing = null; wordEditing = false; wordGridBuilt = false; offline = false;
   view = 'home';
-  socket.emit('browse'); // 홈에서도 접속자 수를 보여주기 위해 구독
+  emitBrowse(); // 홈에서도 접속자 수를 보여주기 위해 구독
   render();
 };
 socket.on('session', saveSession);
@@ -513,7 +635,7 @@ socket.on('errorMsg', toast);
 // 접속(재접속 포함) 시 저장된 세션이 있으면 원래 자리로 복귀
 socket.on('connect', () => {
   const sess = loadSession();
-  if (!sess) return socket.emit('browse');
+  if (!sess) return emitBrowse();
   socket.emit('resume', sess, (res) => {
     if (res?.ok) return;
     if (state) toast('게임에 다시 들어가지 못했습니다. (방이 끝났거나 시간이 지났습니다)');
@@ -742,6 +864,9 @@ function render() {
   $('roomCode').textContent = state.code;
   $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명${state.spectators.length ? ` · 👀 ${state.spectators.length}` : ''}`;
   $('specBar').classList.toggle('hidden', !spectating);
+  $('inviteBtn').classList.toggle('hidden', !isHost);
+  $('setSpectate').checked = state.allowSpectate;
+  $('setRequests').checked = state.allowRequests;
   $('joinPlayBtn').classList.toggle('hidden', !(spectating && inLobby && state.players.length < state.maxPlayers));
   $('lockMark').classList.toggle('hidden', !state.hasPassword);
   if (isHost && document.activeElement !== $('pwSettingInput')) $('pwSettingInput').value = state.password || '';
@@ -900,6 +1025,7 @@ function render() {
         : `<span class="dots">${'●'.repeat(Math.min(p.lines, state.linesToWin))}${'○'.repeat(Math.max(0, state.linesToWin - p.lines))}</span>`;
     }
     info.innerHTML = html;
+    if (isHost && p.id !== socket.id) info.appendChild(kickBtn(p.id, p.name));
     li.append(name, info);
     list.appendChild(li);
   }
@@ -912,6 +1038,7 @@ function render() {
     name.textContent = sp.name;
     const info = document.createElement('span');
     info.innerHTML = '<span class="badge">👀 관전</span>';
+    if (isHost) info.appendChild(kickBtn(sp.id, sp.name));
     li.append(name, info);
     list.appendChild(li);
   }
@@ -934,6 +1061,14 @@ function render() {
     log.appendChild(d);
   }
   log.scrollTop = log.scrollHeight;
+}
+
+function kickBtn(id, name) {
+  const b = document.createElement('button');
+  b.className = 'kick-btn';
+  b.textContent = '강퇴';
+  b.onclick = () => kickUser(id, name);
+  return b;
 }
 
 let toastTimer;
