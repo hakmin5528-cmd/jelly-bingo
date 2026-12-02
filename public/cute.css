@@ -597,3 +597,14 @@ input.switch:checked { background: #ff6fa5; }
   /* 이모티콘 칸을 열면 채팅 창을 조금 더 위로 */
   #room.tab-chat .chat-pane:has(.emoji-tray:not(.hidden)) { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .22); }
 }
+/* 채팅 탭: 이름을 말풍선 왼쪽에 한 줄로, 여백·글자 조금 작게, 창은 조금 위로 */
+@media (max-width: 760px) {
+  #room.tab-chat .chat-pane { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .28); }
+  #room.tab-chat .chat-pane:has(.emoji-tray:not(.hidden)) { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .12); }
+  #room.tab-chat .chat-pane .chat-log { gap: 5px !important; }
+  #room.tab-chat .chat-pane .chat-log .msg { flex-direction: row !important; align-items: flex-start !important; gap: 6px !important; }
+  #room.tab-chat .chat-pane .chat-log .who { margin: 5px 0 0 2px !important; font-size: .78rem !important; flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #room.tab-chat .chat-pane .chat-log .bub { padding: 3px 10px !important; font-size: .86rem !important; border-width: 1.5px !important; border-radius: 14px !important; min-width: 0; }
+  #room.tab-chat .chat-pane .chat-log .stk { width: 64px !important; height: 64px !important; border-radius: 12px !important; }
+  #room.tab-chat .chat-pane .chat-log > .note { font-size: .76rem; }
+}
