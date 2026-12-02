@@ -1016,7 +1016,9 @@ function render() {
   banner.append(wordMode ? '주제: ' : '숫자 범위: ');
   const b = document.createElement('strong');
   b.textContent = wordMode ? state.topic || '(방장이 정하는 중)' : `${state.range.min} ~ ${state.range.max}`;
-  banner.append(b, `  ·  ${state.size}×${state.size} · 🏆 ${state.linesToWin}줄  ·  ⏱️ ${state.turnSeconds}초`);
+  const seg = (t) => { const sp = document.createElement('span'); sp.className = 'tb-seg'; sp.textContent = t; return sp; };
+  // 항목 단위로만 줄바꿈 ("10초"만 따로 떨어지지 않게)
+  banner.append(b, ' · ', seg(`${state.size}×${state.size}`), ' · ', seg(`🏆 ${state.linesToWin}줄`), ' · ', seg(`⏱️ ${state.turnSeconds}초`));
 
   // 상태 메시지
   const status = $('status');

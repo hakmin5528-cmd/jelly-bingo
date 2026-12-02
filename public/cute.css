@@ -294,3 +294,26 @@ textarea { border-radius: 22px; }
   85%  { opacity: 1; transform: scale(1) translateY(0); }
   100% { opacity: 0; transform: scale(.6) translateY(6px); }
 }
+/* 상단: 초대하기 / 방 나가기 텍스트 버튼 */
+.room-head .head-btn { padding: 6px 11px; font-size: .82rem; }
+#leaveBtn.head-btn { color: #d9480f; border-color: #d9480f; }
+@media (max-width: 380px) {
+  .room-head .code-label { display: none; }
+  .room-head .head-btn { padding: 5px 9px; font-size: .78rem; }
+  .room-head { gap: 6px; }
+}
+/* 한국어 단어 중간에서 줄이 끊기지 않게 */
+body { word-break: keep-all; overflow-wrap: break-word; }
+.tb-seg { white-space: nowrap; }
+@media (max-width: 380px) {
+  #topicBanner { font-size: .88rem; }
+  #topicBanner strong { font-size: 1.15rem; }
+}
+@media (max-width: 380px) {
+  .room-head { gap: 4px; }
+  .room-head .head-btns { gap: 4px; }
+  .room-head .code { font-size: 1rem; letter-spacing: .5px; margin: 0; }
+  .room-head #copyBtn { padding: 2px 7px; font-size: .74rem; }
+  .room-head .head-btn { padding: 4px 8px; font-size: .76rem; }
+  .head-mid .member-count { font-size: .8rem; }
+}
