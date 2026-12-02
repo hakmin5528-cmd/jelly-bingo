@@ -37,7 +37,13 @@ const getName = () => {
 };
 // ---------- 팝업 (비밀번호 입력 / 방 만들기) ----------
 let modalOk = null;
-function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, create = null, onOk }) {
+function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, create = null, extra = null, onOk }) {
+  // extra: 입력 대신 할 수 있는 다른 행동 (예: 비밀번호 없이 입장 요청)
+  $('modalExtra').classList.toggle('hidden', !extra);
+  if (extra) {
+    $('modalExtra').textContent = extra.text;
+    $('modalExtra').onclick = () => { closeModal(); extra.onClick(); };
+  }
   // create: 방 만들기에서 관전 허용·입장 요청 허용 체크 표시
   $('modalCreateRows').classList.toggle('hidden', create === null);
   if (create) {
@@ -105,7 +111,8 @@ function openCreateModal({ password = '', create = { spectate: true, requests: t
 $('createBtn').onclick = () => openCreateModal();
 
 // 입장 공통: 비밀번호가 필요하면 팝업으로 받아서 다시 시도
-function tryJoin(target, password) {
+// roomInfo: 방 찾기 목록의 방 정보 (비밀번호 창에서 바로 입장 요청할 때 사용)
+function tryJoin(target, password, roomInfo = null) {
   const name = getName();
   if (!name) return;
   socket.emit('joinRoom', { ...target, name, password }, (res) => {
@@ -117,7 +124,8 @@ function tryJoin(target, password) {
       placeholder: '비밀번호',
       okText: '입장',
       error: res.wrong ? '비밀번호가 틀렸습니다. 다시 입력하세요.' : '',
-      onOk: (pw) => tryJoin(target, pw),
+      extra: requestExtra(roomInfo),
+      onOk: (pw) => tryJoin(target, pw, roomInfo),
     });
   });
 }
@@ -276,11 +284,16 @@ function joinFromList(r, spectate = false) {
   if (!r.locked) return tryJoin(target);
   openModal({
     title: '🔒 비밀번호 입력',
-    desc: `${r.hostName || '이름 없음'}님의 방은 비밀번호가 걸려 있습니다.`,
+    desc: `${r.hostName || '이름 없음'}님의 방은 비밀번호가 걸려 있습니다.${r.allowRequests ? ' 비밀번호를 모르면 방장에게 입장을 요청할 수 있어요.' : ''}`,
     placeholder: '비밀번호',
     okText: spectate ? '관전하기' : '입장',
-    onOk: (pw) => tryJoin(target, pw),
+    extra: requestExtra(r),
+    onOk: (pw) => tryJoin(target, pw, r),
   });
+}
+// 비밀번호 창 안의 「비밀번호 없이 입장 요청」 버튼 (입장 요청을 받는 방만)
+function requestExtra(r) {
+  return r?.allowRequests ? { text: '🙋 비밀번호 없이 입장 요청', onClick: () => requestJoin(r) } : null;
 }
 
 function renderBrowse() {
@@ -322,7 +335,7 @@ function renderBrowse() {
     if (r.allowSpectate) {
       const watch = document.createElement('button');
       watch.className = 'small watch-btn';
-      watch.textContent = '👀 관전';
+      watch.textContent = r.locked ? '🔒 관전' : '👀 관전';
       watch.onclick = (e) => { e.stopPropagation(); joinFromList(r, true); };
       btns.appendChild(watch);
     }
@@ -497,17 +510,7 @@ $('shuffleBtn').onclick = () => socket.emit('shuffleBoard');
 $('startBtn').onclick = () => socket.emit('startGame');
 $('lobbyBtn').onclick = () => socket.emit('backToLobby');
 $('editWordsBtn').onclick = () => { wordEditing = true; wordGridBuilt = false; render(); };
-$('setSpectate').onchange = () => socket.emit('setSettings', { allowSpectate: $('setSpectate').checked });
-$('setRequests').onchange = () => socket.emit('setSettings', { allowRequests: $('setRequests').checked });
 $('joinPlayBtn').onclick = () => socket.emit('joinAsPlayer', null, (res) => res?.ok ? toast('게임에 참가했어요!') : res?.error && toast(res.error));
-$('sizeBtn').onclick = () => {
-  const size = intIn($('sizeInput').value, SIZE_MIN, SIZE_MAX);
-  if (!size) return toast(`보드 크기는 ${SIZE_MIN}~${SIZE_MAX} 사이로 입력하세요.`);
-  const win = intIn($('winInput').value, 1, maxLines(size));
-  if (!win) return toast(`${size}×${size} 보드는 1~${maxLines(size)}줄 빙고까지 정할 수 있어요.`);
-  socket.emit('setSettings', { size, winLines: win }, (res) => res?.ok && toast(`${size}×${size}, ${win}줄 빙고 승리로 정했습니다.`));
-};
-$('sizeInput').addEventListener('input', () => { $('sizeEcho').textContent = $('sizeInput').value; });
 $('chatForm').onsubmit = (e) => {
   e.preventDefault();
   const t = $('chatInput').value.trim();
@@ -518,28 +521,78 @@ $('chatForm').onsubmit = (e) => {
   });
 };
 
-// 방장 설정
+// ---------- 방 설정 (방장): 여러 칸을 고친 뒤 「설정 저장」 한 번으로 적용 ----------
+let settingsDirty = false; // 저장하지 않은 변경이 있음
+let draftMode = null; // 저장 전 고른 모드
+let settingsOpenedFor = ''; // 방을 처음 볼 때만 펼쳐 두기
+const shownMode = () => draftMode || state.mode;
+function markSettingsDirty() {
+  settingsDirty = true;
+  $('settingsDirty').classList.remove('hidden');
+  $('saveSettingsBtn').classList.add('pulse');
+}
+function clearSettingsDirty() {
+  settingsDirty = false;
+  draftMode = null;
+  $('settingsDirty').classList.add('hidden');
+  $('saveSettingsBtn').classList.remove('pulse');
+}
+function syncModeUI() {
+  const m = shownMode();
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+  $('topicRow').classList.toggle('hidden', m !== 'word');
+  $('rangeRow').classList.toggle('hidden', m === 'word');
+}
 document.querySelectorAll('.seg button').forEach((b) => {
-  b.onclick = () => socket.emit('setSettings', { mode: b.dataset.mode });
+  b.onclick = () => { draftMode = b.dataset.mode; markSettingsDirty(); syncModeUI(); };
 });
-$('topicBtn').onclick = () => socket.emit('setSettings', { topic: $('topicInput').value });
-$('topicInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('topicBtn').click());
-$('pwSettingBtn').onclick = () => {
-  const pw = $('pwSettingInput').value.trim();
-  socket.emit('setSettings', { password: pw });
-  toast(pw ? '비밀번호를 저장했습니다.' : '비밀번호를 해제했습니다.');
-};
-$('pwSettingInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('pwSettingBtn').click());
-$('turnSecBtn').onclick = () => {
-  const t = validTurn($('turnSecInput').value);
-  if (t === null) return toast(`차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.`);
-  socket.emit('setSettings', { turnSeconds: t }, (res) => res?.ok && toast(`차례 시간을 ${t}초로 정했습니다.`));
-};
-$('turnSecInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('turnSecBtn').click());
-$('rangeBtn').onclick = () => {
-  const range = { min: $('rangeMin').value, max: $('rangeMax').value };
-  socket.emit('setSettings', { range }, (res) => res?.ok && toast(`숫자 범위를 ${range.min} ~ ${range.max}로 정했습니다.`));
-};
+for (const id of ['topicInput', 'rangeMin', 'rangeMax', 'sizeInput', 'winInput', 'turnSecInput', 'pwSettingInput']) {
+  $(id).addEventListener('input', markSettingsDirty);
+  $(id).addEventListener('keydown', (e) => e.key === 'Enter' && saveRoomSettings());
+}
+for (const id of ['setSpectate', 'setRequests']) $(id).addEventListener('change', markSettingsDirty);
+$('sizeInput').addEventListener('input', () => {
+  $('sizeEcho').textContent = $('sizeInput').value;
+  const n = intIn($('sizeInput').value, SIZE_MIN, SIZE_MAX);
+  if (n) $('winInput').max = maxLines(n);
+});
+function saveRoomSettings() {
+  const size = intIn($('sizeInput').value, SIZE_MIN, SIZE_MAX);
+  if (!size) return toast(`보드 크기는 ${SIZE_MIN}~${SIZE_MAX} 사이로 입력하세요.`);
+  const win = intIn($('winInput').value, 1, maxLines(size));
+  if (!win) return toast(`${size}×${size} 보드는 1~${maxLines(size)}줄 빙고까지 정할 수 있어요.`);
+  const turn = validTurn($('turnSecInput').value);
+  if (turn === null) return toast(`차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.`);
+  // 바뀐 것만 보냄
+  const p = {};
+  const mode = shownMode();
+  if (mode !== state.mode) p.mode = mode;
+  if (mode === 'word' && $('topicInput').value.trim() !== state.topic) p.topic = $('topicInput').value;
+  if (mode === 'number') {
+    const min = Number($('rangeMin').value), max = Number($('rangeMax').value);
+    if (min !== state.range.min || max !== state.range.max) p.range = { min, max };
+  }
+  if (size !== state.size) p.size = size;
+  if (win !== state.linesToWin) p.winLines = win;
+  if (turn !== state.turnSeconds) p.turnSeconds = turn;
+  if ($('setSpectate').checked !== state.allowSpectate) p.allowSpectate = $('setSpectate').checked;
+  if ($('setRequests').checked !== state.allowRequests) p.allowRequests = $('setRequests').checked;
+  if ($('pwSettingInput').value.trim() !== (state.password || '')) p.password = $('pwSettingInput').value.trim();
+  if (!Object.keys(p).length) { clearSettingsDirty(); render(); return toast('바뀐 설정이 없어요.'); }
+  socket.emit('setSettings', p, (res) => {
+    if (!res?.ok) return; // 오류 안내는 서버가 보냄
+    clearSettingsDirty();
+    toast('설정을 저장했어요.');
+    render();
+  });
+}
+$('saveSettingsBtn').onclick = saveRoomSettings;
+// 상단 아이콘 버튼: 길게 누르면 설명 (휴대폰엔 마우스 올리기가 없어서)
+document.querySelectorAll('[data-tip]').forEach((btn) => {
+  let t;
+  btn.addEventListener('pointerdown', () => { t = setTimeout(() => toast(btn.dataset.tip), 450); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, () => clearTimeout(t));
+});
 
 // 보드 작성 (숫자·주제 공통)
 const isNumberMode = () => state?.mode === 'number';
@@ -658,7 +711,11 @@ $('submitWordsBtn').onclick = () => {
 
 let editorKey = '';
 socket.on('state', (s) => {
-  if (s.state !== 'lobby') { editing = null; wordEditing = false; }
+  if (s.state !== 'lobby') {
+    editing = null; wordEditing = false;
+    $('settings').open = false;
+    if (settingsDirty) clearSettingsDirty();
+  }
   // 보드가 비어 있으면(아직 준비 전) 작성 화면 열기 — 숫자·주제 공통
   if (s.state === 'lobby' && s.me && !s.me.board) wordEditing = true;
   if (!s.me) wordEditing = false; // 관전자
@@ -920,28 +977,36 @@ function render() {
   $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명${state.spectators.length ? ` · 👀 ${state.spectators.length}` : ''}`;
   $('specBar').classList.toggle('hidden', !spectating);
   $('inviteBtn').classList.toggle('hidden', !isHost);
-  $('setSpectate').checked = state.allowSpectate;
-  $('setRequests').checked = state.allowRequests;
   $('joinPlayBtn').classList.toggle('hidden', !(spectating && inLobby && state.players.length < state.maxPlayers));
   $('lockMark').classList.toggle('hidden', !state.hasPassword);
-  if (isHost && document.activeElement !== $('pwSettingInput')) $('pwSettingInput').value = state.password || '';
 
-  // 설정 영역 (대기실에서만, 방장만 수정 가능)
-  $('settings').classList.toggle('hidden', !inLobby || !isHost);
-  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
-  $('topicRow').classList.toggle('hidden', !wordMode);
-  $('rangeRow').classList.toggle('hidden', wordMode);
-  if (document.activeElement !== $('topicInput')) $('topicInput').value = state.topic;
-  if (![$('sizeInput'), $('winInput')].includes(document.activeElement)) {
+  // 방 설정 (대기실에서만, 방장만). 처음 방을 볼 때만 펼쳐 두고 이후엔 접힌 상태로 요약만
+  const showSettings = inLobby && isHost;
+  $('settings').classList.toggle('hidden', !showSettings);
+  if (showSettings && settingsOpenedFor !== state.code) {
+    settingsOpenedFor = state.code;
+    $('settings').open = !state.lastRound && state.players.length <= 1;
+  }
+  $('settingsSummary').textContent = [
+    wordMode ? `주제: ${state.topic || '미정'}` : `숫자 ${state.range.min}~${state.range.max}`,
+    `${state.size}×${state.size}`, `${state.linesToWin}줄`, `${state.turnSeconds}초`,
+    state.hasPassword ? '🔒' : '', state.allowSpectate ? '👀' : '', state.allowRequests ? '🙋' : '',
+  ].filter(Boolean).join(' · ');
+  if (showSettings && !settingsDirty) {
+    // 저장하지 않은 변경이 없을 때만 서버 값으로 채움 (고치는 중엔 덮어쓰지 않음)
+    $('topicInput').value = state.topic;
+    $('rangeMin').value = state.range.min;
+    $('rangeMax').value = state.range.max;
     $('sizeInput').value = state.size;
     $('sizeEcho').textContent = state.size;
     $('winInput').value = state.linesToWin;
     $('winInput').max = maxLines(state.size);
+    $('turnSecInput').value = state.turnSeconds;
+    $('setSpectate').checked = state.allowSpectate;
+    $('setRequests').checked = state.allowRequests;
+    $('pwSettingInput').value = state.password || '';
   }
-  if (![$('rangeMin'), $('rangeMax')].includes(document.activeElement)) {
-    $('rangeMin').value = state.range.min;
-    $('rangeMax').value = state.range.max;
-  }
+  if (showSettings) syncModeUI();
 
   // 주제 / 숫자 범위 안내 (모두에게 표시)
   const banner = $('topicBanner');
@@ -951,7 +1016,6 @@ function render() {
   const b = document.createElement('strong');
   b.textContent = wordMode ? state.topic || '(방장이 정하는 중)' : `${state.range.min} ~ ${state.range.max}`;
   banner.append(b, `  ·  ${state.size}×${state.size} · 🏆 ${state.linesToWin}줄  ·  ⏱️ ${state.turnSeconds}초`);
-  if (document.activeElement !== $('turnSecInput')) $('turnSecInput').value = state.turnSeconds;
 
   // 상태 메시지
   const status = $('status');
@@ -1120,45 +1184,83 @@ function render() {
   log.scrollTop = log.scrollHeight;
 }
 
-// 주제 빙고: 지난 판에 다른 사람들이 쓴 단어 (불린 단어는 색으로 표시, 수정 중이면 눌러서 빈 칸에 추가)
+// 주제 빙고: 지난 판에 다른 사람들이 쓴 단어
+// 처음엔 접혀 있고, 펼치면 「⭐ 인기 단어」 탭과 사람별 탭으로 나눠 봄
+let lrTab = 'star';
+let lrKey = '';
 function renderLastRound(inLobby, spectating) {
   const lr = state.lastRound;
   const others = (lr?.boards || []).filter((b) => b.id !== socket.id);
   const show = inLobby && !!lr && others.length > 0;
   $('lastRound').classList.toggle('hidden', !show);
   if (!show) return;
+  // 새 판 결과가 오면 다시 접고 첫 탭으로
+  const key = `${lr.topic}|${lr.called.length}|${others.map((b) => b.name).join(',')}`;
+  if (key !== lrKey) { lrKey = key; lrTab = 'star'; $('lastRound').open = false; }
+  $('lastRoundCount').textContent = `(${others.length}명)`;
   const editingNow = wordEditing && !spectating;
-  $('lastRoundHint').textContent = `주제: ${lr.topic || '-'} · 색칠된 단어는 지난 판에 불린 단어${editingNow ? ' · 누르면 빈 칸에 추가' : ''}`;
+  $('lastRoundHint').textContent = `주제: ${lr.topic || '-'} · 노란 단어는 지난 판에 불린 단어${editingNow ? ' · 누르면 빈 칸에 추가' : ' · 「보드 수정」 중에 누르면 빈 칸에 추가'}`;
   const called = new Set(lr.called.map(norm));
   const mine = new Set(editingNow ? wordInputs().map((i) => norm(i.value)).filter(Boolean) : []);
+
+  // 탭
+  const tabs = $('lastRoundTabs');
+  tabs.innerHTML = '';
+  const tabList = [['star', '⭐ 인기 단어'], ...others.map((b, i) => [`p${i}`, `${b.name}${b.rank ? ` · ${b.rank}등` : ''}`])];
+  if (!tabList.some(([k]) => k === lrTab)) lrTab = 'star';
+  for (const [k, label] of tabList) {
+    const t = document.createElement('button');
+    t.type = 'button';
+    t.className = 'lr-tab' + (k === lrTab ? ' active' : '');
+    t.textContent = label;
+    t.onclick = () => { lrTab = k; render(); };
+    tabs.appendChild(t);
+  }
+
+  // 단어 목록
+  let words; // [{w, count}]
+  if (lrTab === 'star') {
+    // 여러 사람이 겹쳐 쓴 단어 + 지난 판에 불린 단어
+    const cnt = new Map();
+    for (const b of others) for (const w of b.words) {
+      const k = norm(w);
+      const cur = cnt.get(k) || { w, count: 0 };
+      cur.count++;
+      cnt.set(k, cur);
+    }
+    words = [...cnt.values()].filter((x) => x.count >= 2 || called.has(norm(x.w)))
+      .sort((x, y) => y.count - x.count || Number(called.has(norm(y.w))) - Number(called.has(norm(x.w))))
+      .slice(0, 12); // 인기 단어는 상위 12개까지만 (나머지는 사람 탭에서)
+  } else {
+    words = others[Number(lrTab.slice(1))].words.map((w) => ({ w, count: 1 }));
+  }
   const box = $('lastRoundList');
   box.innerHTML = '';
-  for (const b of others) {
-    const sec = document.createElement('div');
-    sec.className = 'lr-player';
-    const head = document.createElement('div');
-    head.className = 'lr-name';
-    head.textContent = `${b.name}${b.rank ? ` · ${b.rank}등` : ''}`;
-    const chips = document.createElement('div');
-    chips.className = 'lr-words';
-    for (const w of b.words) {
-      const c = document.createElement(editingNow ? 'button' : 'span');
-      c.className = 'lr-chip' + (called.has(norm(w)) ? ' called' : '') + (mine.has(norm(w)) ? ' have' : '');
-      c.textContent = w;
-      if (editingNow) {
-        c.type = 'button';
-        c.onclick = () => {
-          const n = fillEmpty([w]);
-          if (!n) return toast(mine.has(norm(w)) ? '이미 내 보드에 있는 단어예요.' : '빈 칸이 없어요.');
-          c.classList.add('have');
-          mine.add(norm(w));
-        };
-      }
-      chips.appendChild(c);
-    }
-    sec.append(head, chips);
-    box.appendChild(sec);
+  if (!words.length) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = '겹치거나 불린 단어가 없어요. 사람 탭을 눌러 보세요.';
+    box.appendChild(p);
+    return;
   }
+  const chips = document.createElement('div');
+  chips.className = 'lr-words';
+  for (const { w, count } of words) {
+    const c = document.createElement(editingNow ? 'button' : 'span');
+    c.className = 'lr-chip' + (called.has(norm(w)) ? ' called' : '') + (mine.has(norm(w)) ? ' have' : '');
+    c.textContent = lrTab === 'star' && count >= 2 ? `${w} ×${count}` : w;
+    if (editingNow) {
+      c.type = 'button';
+      c.onclick = () => {
+        const n = fillEmpty([w]);
+        if (!n) return toast(mine.has(norm(w)) ? '이미 내 보드에 있는 단어예요.' : '빈 칸이 없어요.');
+        c.classList.add('have');
+        mine.add(norm(w));
+      };
+    }
+    chips.appendChild(c);
+  }
+  box.appendChild(chips);
 }
 
 function kickBtn(id, name) {

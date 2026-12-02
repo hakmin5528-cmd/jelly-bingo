@@ -56,57 +56,66 @@
     <!-- 대기실 / 게임 -->
     <section id="room" class="screen hidden">
       <header class="room-head">
-        <div>방 코드 <strong id="roomCode" class="code"></strong>
+        <div class="head-left">
+          <span class="code-label">코드</span><strong id="roomCode" class="code"></strong>
           <button id="copyBtn" class="ghost small">복사</button>
+        </div>
+        <div class="head-mid">
           <span id="memberCount" class="member-count"></span>
-          <span id="lockMark" class="member-count hidden">🔒</span></div>
+          <span id="lockMark" class="member-count hidden">🔒</span>
+        </div>
         <div class="head-btns">
-          <button id="inviteBtn" class="small hidden">👋 초대</button>
-          <button id="leaveBtn" class="ghost small">나가기</button>
+          <button id="inviteBtn" class="icon-btn hidden" title="초대하기" aria-label="초대하기" data-tip="초대하기">👋</button>
+          <button id="leaveBtn" class="icon-btn" title="방 나가기" aria-label="방 나가기" data-tip="방 나가기">🚪</button>
         </div>
       </header>
 
-      <!-- 방장 설정 (대기실) -->
-      <div id="settings" class="settings">
-        <div class="seg">
-          <button data-mode="number">숫자 모드</button>
-          <button data-mode="word">주제 모드</button>
+      <!-- 방장 설정 (대기실): 접기 + 한 번에 저장 -->
+      <details id="settings" class="settings-box">
+        <summary>
+          <span class="sb-title">⚙️ 방 설정</span>
+          <span id="settingsSummary" class="sb-summary"></span>
+          <span id="settingsDirty" class="dirty hidden">변경됨</span>
+        </summary>
+        <div class="settings-body">
+          <div class="seg">
+            <button type="button" data-mode="number">숫자 모드</button>
+            <button type="button" data-mode="word">주제 모드</button>
+          </div>
+          <div id="topicRow" class="row topic-row range-row">
+            <span class="range-label">주제</span>
+            <input id="topicInput" maxlength="20" placeholder="주제 입력 (예: 영화)" />
+          </div>
+          <div id="rangeRow" class="row topic-row range-row">
+            <span class="range-label">숫자 범위</span>
+            <input id="rangeMin" type="number" inputmode="numeric" min="1" max="999" />
+            <span>~</span>
+            <input id="rangeMax" type="number" inputmode="numeric" min="1" max="999" />
+          </div>
+          <div class="row topic-row range-row">
+            <span class="range-label">보드</span>
+            <input id="sizeInput" type="number" inputmode="numeric" min="3" max="7" step="1" />
+            <span>×</span><span id="sizeEcho"></span>
+            <span class="range-label">· 승리</span>
+            <input id="winInput" type="number" inputmode="numeric" min="1" step="1" />
+            <span>줄</span>
+          </div>
+          <div class="row topic-row range-row">
+            <span class="range-label">차례 시간</span>
+            <input id="turnSecInput" type="number" inputmode="numeric" min="5" max="30" step="1" />
+            <span>초</span>
+          </div>
+          <div class="row topic-row opt-toggles">
+            <label class="opt-row small-opt"><input id="setSpectate" type="checkbox" class="switch" /><span>👀 관전 허용</span></label>
+            <label class="opt-row small-opt"><input id="setRequests" type="checkbox" class="switch" /><span>🙋 입장 요청 허용</span></label>
+          </div>
+          <div class="row topic-row range-row">
+            <span class="range-label">비밀번호</span>
+            <input id="pwSettingInput" maxlength="20" placeholder="🔓 없음" autocomplete="off" />
+          </div>
+          <button id="saveSettingsBtn" class="primary save-settings">설정 저장</button>
         </div>
-        <div id="topicRow" class="row topic-row">
-          <input id="topicInput" maxlength="20" placeholder="주제 입력 (예: 영화)" />
-          <button id="topicBtn">주제 설정</button>
-        </div>
-        <div id="rangeRow" class="row topic-row range-row">
-          <span class="range-label">숫자 범위</span>
-          <input id="rangeMin" type="number" inputmode="numeric" min="1" max="999" />
-          <span>~</span>
-          <input id="rangeMax" type="number" inputmode="numeric" min="1" max="999" />
-          <button id="rangeBtn">범위 저장</button>
-        </div>
-        <div class="row topic-row range-row">
-          <span class="range-label">보드</span>
-          <input id="sizeInput" type="number" inputmode="numeric" min="3" max="7" step="1" />
-          <span>×</span><span id="sizeEcho"></span>
-          <span class="range-label">· 승리</span>
-          <input id="winInput" type="number" inputmode="numeric" min="1" step="1" />
-          <span>줄</span>
-          <button id="sizeBtn">저장</button>
-        </div>
-        <div class="row topic-row range-row">
-          <span class="range-label">차례 시간</span>
-          <input id="turnSecInput" type="number" inputmode="numeric" min="5" max="30" step="1" />
-          <span>초</span>
-          <button id="turnSecBtn">시간 저장</button>
-        </div>
-        <div class="row topic-row opt-toggles">
-          <label class="opt-row small-opt"><input id="setSpectate" type="checkbox" class="switch" /><span>👀 관전 허용</span></label>
-          <label class="opt-row small-opt"><input id="setRequests" type="checkbox" class="switch" /><span>🙋 입장 요청 허용</span></label>
-        </div>
-        <div class="row topic-row">
-          <input id="pwSettingInput" maxlength="20" placeholder="🔓 비밀번호 없음" autocomplete="off" />
-          <button id="pwSettingBtn">비밀번호 저장</button>
-        </div>
-      </div>
+      </details>
 
       <div id="specBar" class="spec-bar hidden">
         <span>👀 관전 중이에요. 채팅은 <b>(관전자)</b>로 표시돼요.</span>
@@ -144,8 +153,10 @@
             <button id="startBtn" class="primary">게임 시작</button>
           </div>
           <!-- 주제 빙고: 지난 판에 다른 사람들이 쓴 단어 -->
-          <details id="lastRound" class="last-round hidden" open>
-            <summary>📋 지난 판 단어 <small id="lastRoundHint" class="muted"></small></summary>
+          <details id="lastRound" class="last-round hidden">
+            <summary>📋 지난 판 단어 <span id="lastRoundCount" class="muted"></span></summary>
+            <small id="lastRoundHint" class="muted lr-hint"></small>
+            <div id="lastRoundTabs" class="lr-tabs"></div>
             <div id="lastRoundList"></div>
           </details>
           <div id="endControls" class="controls hidden">
@@ -197,6 +208,7 @@
         </label>
       </div>
       <p id="modalError" class="modal-error"></p>
+      <button type="button" id="modalExtra" class="hidden extra-btn"></button>
       <div class="row two">
         <button type="button" id="modalCancel">취소</button>
         <button type="submit" id="modalOk" class="primary"></button>

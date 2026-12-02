@@ -531,3 +531,47 @@ button.lr-chip { cursor: pointer; }
 /* → 최종: 이모티콘 줄 자리에 겹쳐 표시 (헤더·보드를 가리지 않음, 요청이 있는 동안만 이모티콘 줄을 덮음) */
 .request-bars { bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 45; }
 .request-bar { padding: 10px 10px 10px 14px; font-size: .92rem; }
+
+
+/* ---------- 4·5) 방 설정: 접기 + 한 번에 저장 ---------- */
+.settings-box { background: var(--card); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+.settings-box > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; list-style: none; }
+.settings-box > summary::-webkit-details-marker { display: none; }
+.settings-box > summary::after { content: '▾'; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.settings-box[open] > summary::after { transform: rotate(180deg); }
+.sb-title { font-size: 1rem; }
+.sb-summary { font-size: .82rem; color: var(--muted); }
+.dirty { font-size: .72rem; background: #ffe6df; color: #c2410c; padding: 2px 8px; border-radius: 999px; }
+.settings-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.settings-body .range-row { flex-wrap: wrap; }
+.settings-body #topicInput, .settings-body #pwSettingInput { flex: 1; min-width: 0; }
+.save-settings { width: 100%; }
+.save-settings.pulse { animation: savePulse 1.4s ease-in-out infinite; }
+@keyframes savePulse { 50% { box-shadow: 0 0 0 4px rgba(79,91,213,.25); } }
+
+/* ---------- 6) 비밀번호 창의 「비밀번호 없이 입장 요청」 ---------- */
+.extra-btn { width: 100%; background: #fff6db; border-color: #ffc94d; }
+
+/* ---------- 7) 지난 판 단어 탭 ---------- */
+.last-round > summary { display: flex; align-items: center; gap: 6px; }
+.lr-hint { display: block; margin: 6px 0 8px; font-size: .78rem; }
+.lr-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px; scrollbar-width: none; }
+.lr-tabs::-webkit-scrollbar { display: none; }
+.lr-tab { flex-shrink: 0; padding: 5px 12px; font-size: .82rem; border-radius: 999px; }
+.lr-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+/* ---------- 8) 다른 사람 빙고 말풍선: 결과 문구 아래로 ---------- */
+.fx-banner.other { top: 36%; }
+
+/* ---------- 9) 방 상단 한 줄 ---------- */
+.room-head { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.head-left { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.code-label { font-size: .85rem; color: var(--muted); }
+.head-mid { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.head-mid .member-count { margin-left: 0; font-size: .85rem; }
+.head-btns { flex-shrink: 0; }
+.icon-btn { width: 40px; height: 40px; padding: 0; font-size: 1.15rem; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 480px) {
+  .room-head .code { font-size: 1.1rem; letter-spacing: 1px; margin: 0 2px; }
+  .room-head #copyBtn { padding: 3px 8px; }
+}
