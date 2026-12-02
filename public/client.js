@@ -150,9 +150,16 @@ function openCodeModal(prefill = '') {
 $('codeEnterBtn').onclick = () => openCodeModal();
 
 // ---------- 환경 설정 / 패치노트 ----------
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 // 최신 버전이 위로
 const PATCH_NOTES = [
+  {
+    version: '1.3',
+    items: [
+      '전체 채팅 제거, 아이콘 대신 글자로 안내',
+      '화면 정렬·줄바꿈 정리, 작은 휴대폰 화면 대응',
+    ],
+  },
   {
     version: '1.2',
     items: [
@@ -780,18 +787,6 @@ function burst(x, y, n = 7) {
   }
 }
 
-// 규칙 안내 줄: 줄이 바뀌는 자리의 | 구분선은 숨김
-function fixRuleSeparators() {
-  const banner = $('topicBanner');
-  const seps = banner.querySelectorAll('.tb-sep');
-  seps.forEach((sep) => { sep.style.visibility = ''; });
-  seps.forEach((sep) => {
-    const prev = sep.previousElementSibling, next = sep.nextElementSibling;
-    if (prev && next && Math.abs(prev.offsetTop - next.offsetTop) > 4) sep.style.visibility = 'hidden';
-  });
-}
-window.addEventListener('resize', fixRuleSeparators);
-
 // 젤리처럼 말랑하게 눌리는 효과
 function squish(el) {
   if (noFx()) return;
@@ -1009,12 +1004,12 @@ function render() {
   ];
   rules.forEach(([k, v], i) => {
     if (i) { const sep = document.createElement('span'); sep.className = 'tb-sep'; sep.textContent = '|'; banner.append(sep); }
-    const sp = document.createElement('span'); sp.className = 'tb-seg';
+    const sp = document.createElement('span');
+    sp.className = 'tb-seg' + (i % 2 ? ' col2' : '') + (i === rules.length - 1 && i % 2 === 0 ? ' span2' : '');
     const val = document.createElement('strong'); val.textContent = v;
     sp.append(`${k} : `, val);
     banner.append(sp);
   });
-  fixRuleSeparators();
 
   // 상태 메시지
   const status = $('status');
@@ -1029,14 +1024,14 @@ function render() {
       status.textContent = `대기실 — 준비 완료 ${readyCnt}/${state.players.length}명`;
     } else if (wordEditing) {
       status.textContent = wordMode
-        ? `주제에 맞는 단어 ${cellCount()}개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)`
-        : `${state.range.min}~${state.range.max} 사이 숫자 ${cellCount()}개를 정하고 「작성 완료」를 누르세요.`;
+        ? `주제에 맞는 단어 ${cellCount()}개를 작성하세요.\n(띄어쓰기가 달라도 같은 답으로 인정돼요)`
+        : `${state.range.min}~${state.range.max} 사이 숫자 ${cellCount()}개를 정하고\n「작성 완료」를 누르세요.`;
     } else if (isHost) {
       status.textContent = state.players.length < 2
-        ? '참가자를 기다리는 중 — 2명 이상이면 시작할 수 있습니다.'
-        : `준비 완료 ${readyCnt}/${state.players.length}명 — 모두 준비하면 시작할 수 있습니다.`;
+        ? '참가자를 기다리는 중\n2명 이상이면 시작할 수 있어요.'
+        : `준비 완료 ${readyCnt}/${state.players.length}명\n모두 준비하면 시작할 수 있어요.`;
     } else {
-      status.textContent = `준비 완료! 다른 플레이어를 기다리는 중 (${readyCnt}/${state.players.length})`;
+      status.textContent = `준비 완료!\n다른 플레이어를 기다리는 중 (${readyCnt}/${state.players.length})`;
     }
   } else if (state.state === 'playing') {
     const turnP = state.players.find((p) => p.id === state.turnPlayerId);
@@ -1044,7 +1039,7 @@ function render() {
     const update = () => {
       const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
       if (spectating) status.textContent = `관전 중 · ${turnP?.name}님의 차례 (${left}초)`;
-      else if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
+      else if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고!\n관전 중 · ${turnP?.name}님 차례 (${left}초)`;
       else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
     };
     update();
@@ -1052,10 +1047,10 @@ function render() {
   } else {
     const ranked = [...state.players].sort((a, b) => a.rank - b.rank);
     // 결과를 보여주고 몇 초 뒤 대기실로 자동 복귀
-    const result = '🏁 게임 종료 — ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
+    const result = '🏁 게임 종료 · ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
     const update = () => {
       const left = Math.max(0, Math.ceil((resultDeadline - Date.now()) / 1000));
-      status.textContent = `${result}  (${left}초 후 대기실로)`;
+      status.textContent = `${result}\n${left}초 후 대기실로 돌아가요`;
     };
     update();
     timerHandle = setInterval(update, 250);
@@ -1136,7 +1131,7 @@ function render() {
     }
     if (p.id === state.hostId) html += '<span class="badge host">방장</span> ';
     if (inLobby) {
-      html += p.ready ? '<span class="badge win">준비 완료</span>' : '<span class="badge">작성 중</span>';
+      html += p.ready ? '<span class="badge ready">준비 완료</span>' : '<span class="badge writing">작성 중</span>';
     } else if (!inLobby) {
       html += p.rank
         ? `<span class="badge win">${p.rank}등</span>`

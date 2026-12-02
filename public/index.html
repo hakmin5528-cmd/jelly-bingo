@@ -85,21 +85,27 @@
             <input id="rangeMax" type="number" inputmode="numeric" min="1" max="999" />
           </div>
           <div class="row topic-row range-row">
-            <span class="range-label">보드</span>
+            <span class="range-label">빙고 판</span>
             <input id="sizeInput" type="number" inputmode="numeric" min="3" max="7" step="1" />
-            <span>×</span><span id="sizeEcho"></span>
-            <span class="range-label">· 승리</span>
-            <input id="winInput" type="number" inputmode="numeric" min="1" step="1" />
-            <span>줄</span>
+            <span>X</span><span id="sizeEcho"></span>
           </div>
           <div class="row topic-row range-row">
-            <span class="range-label">차례 시간</span>
+            <span class="range-label">승리 조건</span>
+            <input id="winInput" type="number" inputmode="numeric" min="1" step="1" />
+            <span>빙고</span>
+          </div>
+          <div class="row topic-row range-row">
+            <span class="range-label">타이머</span>
             <input id="turnSecInput" type="number" inputmode="numeric" min="5" max="30" step="1" />
             <span>초</span>
           </div>
-          <div class="row topic-row opt-toggles">
-            <label class="opt-row small-opt"><input id="setSpectate" type="checkbox" class="switch" /><span>👀 관전 허용</span></label>
-            <label class="opt-row small-opt"><input id="setRequests" type="checkbox" class="switch" /><span>🙋 입장 요청 허용</span></label>
+          <div class="row topic-row range-row toggle-row">
+            <span class="range-label">관전</span>
+            <label class="opt-row small-opt"><input id="setSpectate" type="checkbox" class="switch" /><span>관전 허용</span></label>
+          </div>
+          <div class="row topic-row range-row toggle-row">
+            <span class="range-label">입장 요청</span>
+            <label class="opt-row small-opt"><input id="setRequests" type="checkbox" class="switch" /><span>입장 요청 허용</span></label>
           </div>
           <div class="row topic-row range-row">
             <span class="range-label">비밀번호</span>
@@ -192,11 +198,11 @@
       <div id="modalCreateRows" class="create-rows hidden">
         <label class="opt-row">
           <input id="modalSpectate" type="checkbox" class="switch" checked />
-          <span><b>👀 관전 허용</b><small class="muted">게임 중에도, 인원이 가득 차도 구경할 수 있어요</small></span>
+          <span><b>관전 허용</b><small class="muted">게임 중에도, 인원이 가득 차도 구경할 수 있어요</small></span>
         </label>
         <label class="opt-row">
           <input id="modalRequests" type="checkbox" class="switch" checked />
-          <span><b>🙋 입장 요청 허용</b><small class="muted">방 밖 사용자가 입장을 요청하면 방장이 수락/거절해요</small></span>
+          <span><b>입장 요청 허용</b><small class="muted">방 밖 사용자가 입장을 요청하면 방장이 수락/거절해요</small></span>
         </label>
       </div>
       <p id="modalError" class="modal-error"></p>
