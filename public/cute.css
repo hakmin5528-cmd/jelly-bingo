@@ -494,7 +494,6 @@ input.switch:checked { background: #ff6fa5; }
   /* 플레이어 탭 */
   .players-pane { display: none; }
   #room.tab-players .players-pane { display: flex; position: absolute; inset: 4px 0 0; z-index: 20; max-height: none; border-radius: 26px 26px 0 0; border-bottom: none; box-shadow: 0 -6px 18px rgba(0,0,0,.08); }
-  #room.tab-players .chat-pane { visibility: hidden; }
   /* 채팅 탭 */
   #room.tab-chat .chat-pane { position: absolute; inset: 4px 0 0; z-index: 20; padding: 12px 14px 6px; border: 2px solid #2b2b2b; border-bottom: none; border-radius: 26px 26px 0 0; box-shadow: 0 -6px 18px rgba(0,0,0,.08); }
   #room.tab-chat .chat-pane .pane-head { display: flex; }
@@ -556,3 +555,40 @@ input.switch:checked { background: #ff6fa5; }
 /* 이모티콘 버튼: 분홍 배경 + 흰 글자로 다른 버튼과 구분, 열려 있으면 검정 */
 .emoji-toggle { background: #ff6fa5 !important; border-color: #ff6fa5 !important; color: #fff !important; }
 .emoji-toggle.on { background: #2b2b2b !important; border-color: #2b2b2b !important; color: #fff !important; }
+/* 플레이어·채팅: 게임 화면을 덮지 않는 미니 창 (보드는 위에서 작아져 계속 보임) */
+@media (max-width: 760px) {
+  #room.tab-chat .chat-pane {
+    position: relative; inset: auto; z-index: 20; margin-top: 8px;
+    border: 2px solid #2b2b2b; border-radius: 24px; box-shadow: 0 -4px 16px rgba(0,0,0,.08);
+    animation: miniUp .22s cubic-bezier(.3,1.4,.5,1);
+  }
+  #room.tab-chat .chat-pane { flex: 0 0 56%; padding: 10px 14px 6px; }
+  #room.tab-chat .stage { min-height: 90px; }
+  /* 작게 보이는 동안은 보드 아래 버튼·지난 판 단어 숨김 */
+  #room.tab-chat .board-wrap > :not(.stage):not(#wordEditor),
+  #room.tab-chat #wordEditor > :not(.stage) { display: none !important; }
+  #room.tab-chat .pane-head { margin-bottom: 4px; }
+  #room.tab-chat .chat-pane .chat-log { gap: 6px; }
+}
+@media (max-width: 760px) and (max-height: 640px) {
+  #room.tab-chat .chat-pane { flex-basis: 60%; }
+}
+@keyframes miniUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* 플레이어 탭: 게임 화면은 그대로, 보드 위를 어둡게 하고 가운데에 작은 창 */
+@media (max-width: 760px) {
+  .board-wrap { position: relative; }
+  #room.tab-players .board-wrap::after {
+    content: ''; position: absolute; inset: -4px; z-index: 15; border-radius: 26px;
+    background: rgba(30,30,30,.45); animation: dimIn .18s ease;
+  }
+  #room.tab-players .players-pane {
+    display: flex; position: absolute; z-index: 20; left: 6%; right: 6%; inset-block: auto;
+    top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) / 2); transform: translateY(-50%);
+    max-height: calc(var(--bw-h, 300px) - 16px); border: 2px solid #2b2b2b; border-radius: 24px;
+    padding: 10px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: popIn .2s cubic-bezier(.3,1.5,.5,1);
+  }
+  #room.tab-players .players li { padding-top: 6px; padding-bottom: 6px; }
+  #room.tab-players .called-title { margin: 6px 0 4px; }
+}
+@keyframes dimIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes popIn { from { transform: translateY(-50%) scale(.85); opacity: 0; } to { transform: translateY(-50%) scale(1); opacity: 1; } }

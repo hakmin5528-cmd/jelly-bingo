@@ -511,8 +511,18 @@ $('chatForm').onsubmit = (e) => {
 let roomTab = 'game';
 let seenChat = 0; // 플레이어 탭에 있는 동안 쌓인 새 채팅 수 계산용
 function chatCount() { return (state?.log || []).filter((l) => l.chat || l.sticker).length; }
+// 플레이어 창을 보드 영역 한가운데에 두기 위한 위치
+function placePlayersPane() {
+  const bw = document.querySelector('.board-wrap'), lay = document.querySelector('#room .layout');
+  if (!bw || !lay) return;
+  const a = bw.getBoundingClientRect(), b = lay.getBoundingClientRect();
+  lay.style.setProperty('--bw-top', `${a.top - b.top}px`);
+  lay.style.setProperty('--bw-h', `${a.height}px`);
+}
+window.addEventListener('resize', () => { if (roomTab === 'players') placePlayersPane(); });
 function setTab(tab) {
   roomTab = tab;
+  if (tab === 'players') placePlayersPane();
   const room = $('room');
   room.classList.toggle('tab-players', tab === 'players');
   room.classList.toggle('tab-chat', tab === 'chat');
