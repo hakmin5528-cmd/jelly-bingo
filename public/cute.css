@@ -749,3 +749,37 @@ input.switch:checked { background: #ff6fa5; }
 /* 팝업 안 버튼을 누르거나 올릴 때 통통 튀는 움직임 때문에 생기던 스크롤 제거 */
 .sheet-body { padding: 6px 6px; margin-left: -6px; margin-right: -6px; overflow-x: hidden; }
 #sheetBody:has(.solo-sheet) { overflow: visible; max-height: none; }
+
+/* ================= 오목 ================= */
+.game-pick { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.gp-label { width: 3em; color: #6b6b6b; flex: none; }
+.omok-stage { min-height: 160px; }
+.omok-board {
+  width: min(100cqw, 100cqh); aspect-ratio: 1; display: grid; grid-template-columns: repeat(var(--n), 1fr); grid-template-rows: repeat(var(--n), 1fr);
+  background: #ffe9b8; border: 2px solid #2b2b2b; border-radius: 22px; padding: 2.4%; box-shadow: 0 6px 18px rgba(0,0,0,.08);
+}
+.omok-board .pt { position: relative; }
+/* 가로·세로 선 (가장자리는 안쪽 반만) */
+.omok-board .pt::before, .omok-board .pt::after { content: ''; position: absolute; background: #a8865a; pointer-events: none; }
+.omok-board .pt::before { left: 0; right: 0; top: 50%; height: 1px; }
+.omok-board .pt::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+.omok-board .pt.left::before { left: 50%; } .omok-board .pt.right::before { right: 50%; }
+.omok-board .pt.top::after { top: 50%; } .omok-board .pt.bottom::after { bottom: 50%; }
+.omok-board .pt.star { background: radial-gradient(circle, #8a6a40 0 13%, transparent 15%); }
+.omok-board .pt.open { cursor: pointer; }
+.omok-board .pt.open:hover { background: radial-gradient(circle, rgba(43,43,43,.18) 0 38%, transparent 40%); }
+.omok-board .stone { position: absolute; inset: 7%; border-radius: 50%; z-index: 1; display: block; }
+.omok-board .stone.b { background: radial-gradient(circle at 35% 30%, #6b6b6b, #1d1d1d 60%); box-shadow: 0 2px 3px rgba(0,0,0,.35); }
+.omok-board .stone.w { background: radial-gradient(circle at 35% 30%, #ffffff, #e9e9e9 65%); border: 1.5px solid #2b2b2b; box-shadow: 0 2px 3px rgba(0,0,0,.2); }
+.omok-board .stone.last::after { content: ''; position: absolute; inset: 34%; border-radius: 50%; background: #ff6fa5; }
+.omok-board .stone.win { box-shadow: 0 0 0 3px #ff6fa5, 0 2px 3px rgba(0,0,0,.3); animation: winPulse .9s ease-in-out infinite; }
+.omok-board .stone.drop { animation: stoneDrop .35s cubic-bezier(.3,1.6,.5,1); }
+@keyframes stoneDrop { 0% { transform: scale(1.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes winPulse { 50% { transform: scale(1.12); } }
+.badge.stone.b { background: #2b2b2b; color: #fff; }
+.badge.stone.w { background: #fff; color: #2b2b2b; border: 1.5px solid #2b2b2b; }
+/* 오목 방: 빙고 전용 표시 숨김 */
+#room.omok .called-title, #room.omok #calledList,
+#room.omok .settings-body .seg, #room.omok .settings-body #topicRow, #room.omok .settings-body #rangeRow,
+#room.omok .settings-body .range-row:has(#sizeInput), #room.omok .settings-body .range-row:has(#winInput),
+#room.omok #wordEditor, #room.omok #lastRound { display: none !important; }

@@ -6,6 +6,9 @@ const { Server } = require('socket.io');
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;
+const OMOK_SIZE = 15;
+const OMOK_TURN_DEFAULT = 30; // 오목은 한 수에 30초
+const maxPlayersOf = (room) => (room.game === 'omok' ? 2 : MAX_PLAYERS);
 const MAX_SPECTATORS = 20;
 const REQUEST_TIMEOUT_MS = 30000; // 입장 요청·초대에 답을 기다리는 시간
 const GRANT_MS = 60000; // 수락 후 실제 입장까지 유효한 시간
@@ -176,7 +179,9 @@ function publicState(room, forId) {
     linesToWin: room.winLines,
     // 지난 판 단어 (주제 빙고, 대기실에서만)
     lastRound: room.mode === 'word' && room.state === 'lobby' ? room.lastRound || null : null,
-    maxPlayers: MAX_PLAYERS,
+    maxPlayers: maxPlayersOf(room),
+    game: room.game || 'bingo',
+    omok: room.game === 'omok' ? omokPublic(room) : null,
     solo: !!room.solo,
     botLevel: room.botLevel || null,
     spectating,
@@ -188,7 +193,8 @@ function publicState(room, forId) {
       name: p.name,
       connected: p.connected,
       bot: !!p.bot,
-      ready: !!p.board,
+      ready: room.game === 'omok' ? true : !!p.board,
+      color: room.game === 'omok' && room.omok ? (room.omok.black === p.id ? 'b' : room.omok.white === p.id ? 'w' : null) : null,
       lines: completedLineIdx(room, p.board, set).length,
       finished: p.finished,
       rank: p.rank,
@@ -223,7 +229,8 @@ function roomList() {
       locked: !!r.password,
       hostName: r.players.find((p) => p.id === r.hostId)?.name || '',
       count: r.players.length,
-      max: MAX_PLAYERS,
+      max: maxPlayersOf(r),
+      game: r.game || 'bingo',
       spectators: r.spectators.length,
       state: r.state,
       mode: r.mode,
@@ -265,6 +272,62 @@ function clearTurnTimer(room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
   room.turnEndsAt = null;
+}
+
+// ---------- 오목 ----------
+function omokPublic(room) {
+  const o = room.omok;
+  if (!o) return { size: OMOK_SIZE, stones: '.'.repeat(OMOK_SIZE * OMOK_SIZE), black: null, white: null, last: null, winLine: null, moves: 0 };
+  return { size: o.size, stones: o.stones.join(''), black: o.black, white: o.white, last: o.last, winLine: o.winLine, moves: o.moves };
+}
+/** idx에 놓은 돌로 5개 이상 이어졌으면 그 줄(칸 번호들)을 돌려줌 */
+function omokFive(o, idx) {
+  const n = o.size, c = o.stones[idx];
+  const r0 = Math.floor(idx / n), c0 = idx % n;
+  for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const line = [idx];
+    for (const sgn of [1, -1]) {
+      let r = r0 + dr * sgn, cc = c0 + dc * sgn;
+      while (r >= 0 && r < n && cc >= 0 && cc < n && o.stones[r * n + cc] === c) {
+        line.push(r * n + cc); r += dr * sgn; cc += dc * sgn;
+      }
+    }
+    if (line.length >= 5) return line.sort((a, b) => a - b);
+  }
+  return null;
+}
+function startOmok(room) {
+  const [a, b] = room.players;
+  // 첫 판은 무작위, 이후엔 흑·백을 번갈아
+  let black = Math.random() < 0.5 ? a : b;
+  if (room.lastBlack) black = room.lastBlack === a.id ? b : a;
+  const white = black === a ? b : a;
+  room.lastBlack = black.id;
+  room.omok = { size: OMOK_SIZE, stones: Array(OMOK_SIZE * OMOK_SIZE).fill('.'), black: black.id, white: white.id, last: null, winLine: null, moves: 0 };
+  room.state = 'playing';
+  room.called = [];
+  for (const p of room.players) { p.finished = false; p.rank = null; }
+  room.turnIndex = room.players.indexOf(black);
+  addLog(room, `게임 시작! 오목 · 흑: ${black.name} · 백: ${white.name}`);
+  startTurnTimer(room);
+}
+function endOmok(room, winner, reason) {
+  clearTurnTimer(room);
+  room.state = 'ended';
+  for (const p of room.players) {
+    p.finished = true;
+    p.rank = winner ? (p === winner ? 1 : 2) : 1;
+  }
+  addLog(room, winner ? `🏁 ${winner.name}님 승리!${reason ? ` (${reason})` : ''}` : '🏁 무승부! 판이 가득 찼어요.');
+  room.resultEndsAt = Date.now() + RESULT_SECONDS * 1000;
+  clearTimeout(room.resultTimer);
+  room.resultTimer = setTimeout(() => {
+    if (rooms.get(room.code) === room && room.state === 'ended') { resetToLobby(room); broadcast(room); }
+  }, RESULT_SECONDS * 1000);
+}
+function omokNext(room) {
+  room.turnIndex = (room.turnIndex + 1) % room.players.length;
+  startTurnTimer(room);
 }
 
 // ---------- 혼자 하기: 컴퓨터 플레이어 ----------
@@ -323,6 +386,15 @@ function startTurnTimer(room) {
   clearTurnTimer(room);
   room.turnEndsAt = Date.now() + room.turnSeconds * 1000;
   const cur = room.players[room.turnIndex];
+  if (room.game === 'omok') {
+    room.timer = setTimeout(() => {
+      if (room.state !== 'playing' || room.players[room.turnIndex] !== cur) return;
+      addLog(room, `⏰ ${cur.name}님 시간 초과 — 차례가 넘어갑니다`);
+      omokNext(room);
+      broadcast(room);
+    }, room.turnSeconds * 1000);
+    return;
+  }
   if (cur?.bot) {
     const think = 900 + Math.random() * 1300; // 0.9~2.2초 생각
     room.timer = setTimeout(() => {
@@ -407,6 +479,7 @@ function resetToLobby(room) {
   clearTurnTimer(room);
   room.state = 'lobby';
   room.called = [];
+  if (room.game === 'omok') room.omok = null;
   for (const p of room.players) {
     p.finished = false;
     p.rank = null;
@@ -462,6 +535,11 @@ function removePlayer(room, socketId) {
     addLog(room, `${room.players[0].name}님이 새 방장이 되었습니다.`);
   }
 
+  if (room.state === 'playing' && room.game === 'omok') {
+    endOmok(room, room.players[0], `${left.name}님이 나가서`);
+    broadcast(room);
+    return;
+  }
   if (room.state === 'playing') {
     const wasTurn = idx === room.turnIndex;
     if (idx < room.turnIndex) room.turnIndex--;
@@ -633,7 +711,8 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('createRoom', ({ name, password, turnSeconds, size, winLines, allowSpectate = true, allowRequests = true } = {}) => {
+  socket.on('createRoom', ({ name, password, turnSeconds, size, winLines, allowSpectate = true, allowRequests = true, game } = {}) => {
+    const isOmok = game === 'omok';
     if (inAnyRoom()) return fail('이미 방에 참여 중입니다.');
     const code = makeCode();
     const n = cleanInt(size, SIZE_MIN, SIZE_MAX) ?? SIZE_DEFAULT;
@@ -643,12 +722,13 @@ io.on('connection', (socket) => {
       password: cleanPassword(password),
       hostId: socket.id,
       state: 'lobby',
+      game: isOmok ? 'omok' : 'bingo',
       mode: 'number', // 'number' | 'word'
       topic: '',
       size: n,
       winLines: cleanInt(winLines, 1, maxLines(n)) ?? Math.min(WIN_LINES_DEFAULT, maxLines(n)),
       range: { min: 1, max: Math.max(DEFAULT_RANGE.max, n * n * 2) },
-      turnSeconds: cleanInt(turnSeconds, TURN_SECONDS_MIN, TURN_SECONDS_MAX) ?? TURN_SECONDS_DEFAULT,
+      turnSeconds: cleanInt(turnSeconds, TURN_SECONDS_MIN, TURN_SECONDS_MAX) ?? (isOmok ? OMOK_TURN_DEFAULT : TURN_SECONDS_DEFAULT),
       reactionCooldown: REACTION_COOLDOWN_DEFAULT, // 초
       allowSpectate: !!allowSpectate, // 관전 허용
       allowRequests: !!allowRequests, // 입장 요청 허용
@@ -667,7 +747,7 @@ io.on('connection', (socket) => {
     room.players.push(p);
     socket.join(code);
     sendSession(p);
-    addLog(room, `${cleanName(name)}님이 방을 만들었습니다. (${n}×${n}, ${room.winLines}빙고 승리)`);
+    addLog(room, isOmok ? `${cleanName(name)}님이 오목 방을 만들었습니다.` : `${cleanName(name)}님이 방을 만들었습니다. (${n}×${n}, ${room.winLines}빙고 승리)`);
     broadcast(room);
   });
 
@@ -690,13 +770,13 @@ io.on('connection', (socket) => {
     if (grant && !granted) return reject('입장 허가가 만료되었어요. 다시 요청해 주세요.');
     if (granted) {
       target.grants.delete(String(grant));
-      spectate = !(target.state === 'lobby' && target.players.length < MAX_PLAYERS);
+      spectate = !(target.state === 'lobby' && target.players.length < maxPlayersOf(target));
     } else if (spectate) {
       if (!target.allowSpectate) return reject('이 방은 관전을 허용하지 않아요.');
       if (target.spectators.length >= MAX_SPECTATORS) return reject(`관전 인원이 가득 찼습니다. (최대 ${MAX_SPECTATORS}명)`);
     } else {
       if (target.state !== 'lobby') return reject(target.allowSpectate ? '이미 게임이 진행 중입니다. 「관전」으로 들어갈 수 있어요.' : '이미 게임이 진행 중입니다.');
-      if (target.players.length >= MAX_PLAYERS) return reject(`방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
+      if (target.players.length >= maxPlayersOf(target)) return reject(target.game === 'omok' ? (target.allowSpectate ? '오목은 2명까지예요. 「관전」으로 들어갈 수 있어요.' : '오목은 2명까지예요.') : `방이 가득 찼습니다. (최대 ${MAX_PLAYERS}명)`);
     }
     // 비밀번호는 방 찾기 목록(roomId)으로 들어올 때만 확인.
     // 코드는 목록에 공개되지 않으므로, 코드를 아는 사람은 초대받은 것으로 보고 바로 입장.
@@ -816,7 +896,7 @@ io.on('connection', (socket) => {
     const s = spec();
     if (!s) return reply({ ok: false });
     if (room.state !== 'lobby') return reply({ ok: false, error: '게임이 끝나고 대기실에서 참가할 수 있어요.' });
-    if (room.players.length >= MAX_PLAYERS) return reply({ ok: false, error: '방이 가득 찼습니다.' });
+    if (room.players.length >= maxPlayersOf(room)) return reply({ ok: false, error: '방이 가득 찼습니다.' });
     room.spectators = room.spectators.filter((x) => x !== s);
     const p = newPlayer(socket.id, s.name);
     room.players.push(p);
@@ -863,6 +943,7 @@ io.on('connection', (socket) => {
     if (!room || !me() || room.state !== 'lobby' || room.hostId !== socket.id) return reply({ ok: false });
     const reject = (error) => { fail(error); reply({ ok: false, error }); };
 
+    if (room.game === 'omok') { size = undefined; winLines = undefined; range = undefined; }
     // 1) 값 검증 (하나라도 틀리면 아무것도 바꾸지 않음)
     let n = room.size;
     if (size !== undefined) {
@@ -916,6 +997,7 @@ io.on('connection', (socket) => {
       room.reactionCooldown = cd;
       addLog(room, cd ? `이모티콘 쿨타임: ${cd}초` : '이모티콘 쿨타임: 없음');
     }
+    if (room.game === 'omok') { mode = undefined; topic = undefined; }
     if (room.solo) { mode = undefined; topic = undefined; password = undefined; allowSpectate = undefined; allowRequests = undefined; }
     if (typeof allowSpectate === 'boolean' && allowSpectate !== room.allowSpectate) {
       room.allowSpectate = allowSpectate;
@@ -995,6 +1077,7 @@ io.on('connection', (socket) => {
     if (room.hostId !== socket.id) return fail('방장만 시작할 수 있습니다.');
     if (room.state !== 'lobby') return;
     if (room.players.length < 2) return fail('2명 이상이어야 시작할 수 있습니다.');
+    if (room.game === 'omok') { startOmok(room); broadcast(room); return; }
     if (room.mode === 'word' && !room.topic) return fail('주제를 입력하세요.');
     const notReady = room.players.filter((p) => !p.board);
     if (notReady.length) return fail(`아직 준비하지 않은 플레이어: ${notReady.map((p) => p.name).join(', ')}`);
@@ -1020,6 +1103,26 @@ io.on('connection', (socket) => {
     if (found === undefined) return fail(room.mode === 'number' ? '내 보드에 있는 숫자만 부를 수 있습니다.' : '내 보드에 있는 단어만 부를 수 있습니다.');
     if (set.has(key)) return fail('이미 호출되었습니다.');
     doCall(room, found);
+  });
+
+  // 오목: 돌 놓기
+  socket.on('place', (idx) => {
+    if (!room || room.game !== 'omok' || room.state !== 'playing' || !room.omok) return;
+    const o = room.omok;
+    const p = room.players[room.turnIndex];
+    if (p?.id !== socket.id) return fail('당신의 차례가 아닙니다.');
+    const i = Number(idx);
+    if (!Number.isInteger(i) || i < 0 || i >= o.stones.length) return;
+    if (o.stones[i] !== '.') return fail('이미 돌이 있는 자리예요.');
+    const c = o.black === p.id ? 'b' : 'w';
+    o.stones[i] = c;
+    o.last = i;
+    o.moves++;
+    const line = omokFive(o, i);
+    if (line) { o.winLine = line; endOmok(room, p, '오목 완성'); }
+    else if (!o.stones.includes('.')) endOmok(room, null);
+    else omokNext(room);
+    broadcast(room);
   });
 
   // 방장: 결과 화면에서 기다리지 않고 바로 대기실로

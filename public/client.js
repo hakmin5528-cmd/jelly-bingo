@@ -101,13 +101,17 @@ function openCreateModal({ password = '', create = { spectate: true, requests: t
     create,
     onOk: (pw) => {
       socket.emit('createRoom', {
-        name, password: pw,
+        name, password: pw, game: createGame,
         allowSpectate: $('modalSpectate').checked,
         allowRequests: $('modalRequests').checked,
       });
     },
   });
 }
+let createGame = 'bingo';
+document.querySelectorAll('#gamePick button').forEach((b) => {
+  b.onclick = () => { createGame = b.dataset.game; document.querySelectorAll('#gamePick button').forEach((x) => x.classList.toggle('on', x === b)); };
+});
 $('createBtn').onclick = () => openCreateModal();
 
 // ---------- 혼자 하기: 컴퓨터 수·난이도 고르고 바로 방 만들기 ----------
@@ -346,7 +350,9 @@ function renderBrowse() {
     const meta = document.createElement('div');
     meta.className = 'room-meta';
     // 방 코드는 목록에 표시하지 않음
-    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · ${r.size}×${r.size} · ${r.winLines}빙고 승리${r.spectators ? ` · 관전 ${r.spectators}명` : ''}`;
+    meta.textContent = r.game === 'omok'
+      ? `오목 · 15×15 · 5목 승리${r.spectators ? ` · 관전 ${r.spectators}명` : ''}`
+      : `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · ${r.size}×${r.size} · ${r.winLines}빙고 승리${r.spectators ? ` · 관전 ${r.spectators}명` : ''}`;
     main.append(title, meta);
 
     const side = document.createElement('div');
@@ -844,7 +850,8 @@ socket.on('state', (s) => {
     if (settingsDirty) clearSettingsDirty();
   }
   // 보드가 비어 있으면(아직 준비 전) 작성 화면 열기 — 숫자·주제 공통
-  if (s.state === 'lobby' && s.me && !s.me.board) wordEditing = true;
+  if (s.state === 'lobby' && s.me && !s.me.board && s.game !== 'omok') wordEditing = true;
+  if (s.game === 'omok') wordEditing = false;
   if (!s.me) wordEditing = false; // 관전자
   // 모드·숫자 범위·보드 크기가 바뀌면 작성 칸을 새로 만듦
   const key = `${s.mode}:${s.range.min}-${s.range.max}:${s.size}`;
@@ -865,6 +872,7 @@ const resetToHome = () => {
   clearSession();
   $('requestBars').innerHTML = '';
   setTab('game'); closeEmoji();
+  clearInterval(timerHandle); omokKey = '';
   state = null; editing = null; wordEditing = false; wordGridBuilt = false; offline = false;
   view = 'home';
   emitBrowse(); // 홈에서도 접속자 수를 보여주기 위해 구독
@@ -1002,6 +1010,39 @@ function specToast(name) {
   setTimeout(() => t.remove(), 2600);
 }
 
+// ---------- 오목 판 ----------
+let omokKey = '';
+function renderOmok(myTurn) {
+  const o = state.omok;
+  const el = $('omokBoard');
+  const n = o.size;
+  const key = `${o.stones}|${o.last}|${myTurn}|${state.state}|${(o.winLine || []).join(',')}`;
+  if (key === omokKey && el.childElementCount) return;
+  const placedNew = omokKey && o.last != null && !omokKey.startsWith(o.stones);
+  omokKey = key;
+  el.style.setProperty('--n', n);
+  el.innerHTML = '';
+  const win = new Set(o.winLine || []);
+  const stars = new Set([3, 7, 11].flatMap((r) => [3, 7, 11].map((c) => r * n + c)));
+  const canPlace = myTurn && state.state === 'playing' && !offline;
+  for (let i = 0; i < n * n; i++) {
+    const c = document.createElement('div');
+    const r = Math.floor(i / n), col = i % n;
+    c.className = 'pt' + (r === 0 ? ' top' : '') + (r === n - 1 ? ' bottom' : '') + (col === 0 ? ' left' : '') + (col === n - 1 ? ' right' : '');
+    if (stars.has(i)) c.classList.add('star');
+    const s = o.stones[i];
+    if (s !== '.') {
+      const st = document.createElement('i');
+      st.className = 'stone ' + s + (i === o.last ? ' last' : '') + (win.has(i) ? ' win' : '') + (i === o.last && placedNew && !noFx() ? ' drop' : '');
+      c.appendChild(st);
+    } else if (canPlace) {
+      c.classList.add('open');
+      c.onclick = () => socket.emit('place', i);
+    }
+    el.appendChild(c);
+  }
+}
+
 // 한 줄 안내: 칸 안에 다 들어가도록 글자 크기를 줄임
 function fitOneLine() {
   const st = $('status');
@@ -1097,12 +1138,12 @@ function diffForFx(s) {
   // 순위가 새로 정해진 사람
   for (const p of s.players) {
     if (p.rank == null || prev.ranks.get(p.id) != null) continue;
-    const isLast = s.state === 'ended' && p.lines < s.linesToWin;
+    const isLast = s.game === 'omok' ? p.rank === 2 : s.state === 'ended' && p.lines < s.linesToWin;
     if (p.id === socket.id) {
       if (isLast) banner('아쉬워요! 다음엔 꼭 💪', 'sad');
-      else { setTimeout(() => celebrate(`${p.rank}등 축하해요! 🎉`), 350); sfx.win(); }
+      else { setTimeout(() => celebrate(s.game === 'omok' ? '오목 완성! 🎉' : `${p.rank}등 축하해요! 🎉`), 350); sfx.win(); }
     } else if (!isLast) {
-      banner(`${p.name}님 ${p.rank}등 빙고! 🎉`, 'other');
+      banner(s.game === 'omok' ? `${p.name}님 승리! 🎉` : `${p.name}님 ${p.rank}등 빙고! 🎉`, 'other');
       sfx.other();
     }
   }
@@ -1227,7 +1268,16 @@ function render() {
   banner.innerHTML = '';
   // 「항목 : 값」을 글자로, 항목 단위로만 줄바꿈
   // [긴 이름, 짧은 이름(휴대폰), 값, 휴대폰에선 숨김]
-  const rules = [
+  const omok = state.game === 'omok';
+  $('room').classList.toggle('omok', omok);
+  const rules = omok ? [
+    ['게임', '게임', '오목'],
+    ['판', '판', '15 X 15'],
+    ['승리 조건', '승리', '5목'],
+    ['타이머', '타이머', `${state.turnSeconds}초`],
+    ['이모티콘', '이모티콘', state.reactionCooldown ? `${state.reactionCooldown}초마다` : '제한 없음', true],
+    ['인원', '인원', `${state.players.length}/2${state.spectators.length ? ` (관전 ${state.spectators.length})` : ''}`, true],
+  ] : [
     wordMode ? ['주제', '주제', state.topic || '(방장이 정하는 중)'] : ['숫자 범위', '범위', `${state.range.min} ~ ${state.range.max}`],
     ['빙고 판', '판', `${state.size} X ${state.size}`],
     ['승리 조건', '승리', `${state.linesToWin} 빙고`],
@@ -1255,6 +1305,22 @@ function render() {
   if (offline) {
     status.classList.remove('my-turn');
     status.textContent = '⚠️ 연결이 끊겼습니다. 다시 연결하는 중...';
+  } else if (omok && inLobby) {
+    status.textContent = state.players.length < 2
+      ? (spectating ? '대기실 — 상대를 기다리는 중' : '상대를 기다리는 중 · 초대하거나 방 코드를 알려 주세요')
+      : isHost ? '2명이 모였어요 · 「게임 시작」을 누르세요' : spectating ? '대기실 — 곧 시작해요' : '준비 완료 · 방장이 시작하면 바로 둬요';
+  } else if (omok && state.state === 'playing') {
+    const turnP = state.players.find((p) => p.id === state.turnPlayerId);
+    const blackId = state.omok.black;
+    const col = (id) => (blackId === id ? '흑' : '백');
+    const update = () => {
+      if (!state) { clearInterval(timerHandle); return; }
+      const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
+      status.textContent = spectating ? `관전 중 · ${turnP?.name}님(${col(turnP?.id)}) 차례 (${left}초)`
+        : myTurn ? `내 차례! ${col(socket.id)}돌을 놓으세요 (${left}초)` : `${turnP?.name}님(${col(turnP?.id)})의 차례 (${left}초)`;
+    };
+    update();
+    timerHandle = setInterval(update, 250);
   } else if (inLobby) {
     const readyCnt = state.players.filter((p) => p.ready).length;
     if (spectating) {
@@ -1284,7 +1350,10 @@ function render() {
   } else {
     const ranked = [...state.players].sort((a, b) => a.rank - b.rank);
     // 결과를 보여주고 몇 초 뒤 대기실로 자동 복귀
-    const result = '🏁 게임 종료 · ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
+    const winner = omok && ranked[0]?.rank === 1 && ranked[1]?.rank === 2 ? ranked[0] : null;
+    const result = omok
+      ? (winner ? `🏁 ${winner.id === socket.id ? '승리!' : `${winner.name}님 승리`} · 오목 완성` : '🏁 무승부')
+      : '🏁 게임 종료 · ' + ranked.map((p) => `${p.rank}등 ${p.name}`).join(' · ');
     const update = () => {
       const left = Math.max(0, Math.ceil((resultDeadline - Date.now()) / 1000));
       status.textContent = `${result}\n${left}초 후 대기실로 돌아가요`;
@@ -1358,11 +1427,17 @@ function render() {
     board.appendChild(el);
   });
 
+  // 오목 판
+  $('omokStage').classList.toggle('hidden', !omok);
+  if (omok) { board.classList.add('hidden'); renderOmok(myTurn); }
+
   // 컨트롤
   $('lobbyControls').classList.toggle('hidden', !inLobby || showWordEditor || spectating);
   $('shuffleBtn').classList.toggle('hidden', !my.board);
   $('startBtn').classList.toggle('hidden', !isHost);
   $('startBtn').disabled = state.players.length < 2 || state.players.some((p) => !p.ready) || (wordMode && !state.topic);
+  $('shuffleBtn').classList.toggle('hidden', !my.board || omok);
+  $('editWordsBtn').classList.toggle('hidden', omok);
   $('endControls').classList.toggle('hidden', state.state !== 'ended' || !isHost);
 
   // 플레이어 목록
@@ -1385,7 +1460,10 @@ function render() {
     if (p.id === state.hostId) html += '<span class="badge host">방장</span> ';
     if (p.bot) html += `<span class="badge bot">컴퓨터${state.botLevel ? ` · ${{ easy: '쉬움', normal: '보통', hard: '어려움' }[state.botLevel]}` : ''}</span> `;
     if (p.bot && inLobby) html = html.replace('<span class="badge host">방장</span> ', '');
-    if (inLobby) {
+    if (omok) {
+      if (!inLobby && p.color) html += `<span class="badge stone ${p.color}">${p.color === 'b' ? '흑' : '백'}</span> `;
+      if (p.rank) html += `<span class="badge win">${p.rank === 1 && state.players.some((x) => x.rank === 2) ? '승리' : p.rank === 1 ? '무승부' : '패배'}</span>`;
+    } else if (inLobby) {
       html += p.ready ? '<span class="badge ready">준비 완료</span>' : '<span class="badge writing">작성 중</span>';
     } else if (!inLobby) {
       html += p.rank

@@ -133,6 +133,7 @@
         <div class="board-wrap">
           <!-- 게임 보드 -->
           <div class="stage"><div id="board" class="board"></div></div>
+          <div id="omokStage" class="stage omok-stage hidden"><div id="omokBoard" class="omok-board"></div></div>
           <div id="specWait" class="spec-wait hidden"><b>게임이 시작되면 여기에서 보드를 볼 수 있어요</b><span id="specWaitSub"></span><div id="specWaitList" class="sw-list"></div></div>
 
           <!-- 보드 작성 (숫자·주제 공통) -->
@@ -220,6 +221,7 @@
       <label id="modalShowRow" class="check"><input id="modalShow" type="checkbox" /> 비밀번호 보기</label>
       <!-- 방 만들기에서만 표시: 관전 허용 · 입장 요청 허용 -->
       <div id="modalCreateRows" class="create-rows hidden">
+        <div class="game-pick"><span class="gp-label">게임</span><div class="pick-seg" id="gamePick"><button type="button" data-game="bingo" class="on">빙고</button><button type="button" data-game="omok">오목</button></div></div>
         <label class="opt-row">
           <input id="modalSpectate" type="checkbox" class="switch" checked />
           <span><b>관전 허용</b><small class="muted">게임 중에도, 인원이 가득 차도 구경할 수 있어요</small></span>
