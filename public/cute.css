@@ -725,3 +725,5 @@ input.switch:checked { background: #ff6fa5; }
 .players li.new { background: #fff0f5; border-radius: 14px; }
 .new-tag { color: #e04b86; font-size: .72rem; margin-left: 2px; }
 @media (min-width: 761px), (max-height: 500px) { .room-tabs .unread { display: none; } }
+/* 관전 알림: 검정 배경 + 흰 글자, 닉네임만 분홍 */
+.spec-toast { --spec-bg: #2b2b2b; --spec-line: #2b2b2b; --spec-name: #ff8fbd; color: #fff; }
