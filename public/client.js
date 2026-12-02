@@ -204,9 +204,18 @@ function openCodeModal(prefill = '') {
 $('codeEnterBtn').onclick = () => openCodeModal();
 
 // ---------- 환경 설정 / 패치노트 ----------
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 // 최신 버전이 위로
 const PATCH_NOTES = [
+  {
+    version: '1.4',
+    items: [
+      '오목 추가 (방 만들기에서 빙고·오목 선택)',
+      '혼자 하기: 컴퓨터와 빙고·오목 대결 (난이도 3단계)',
+      '화면 개편: 스크롤 없는 한 화면, 게임·플레이어·채팅 탭',
+      '관전 알림, 빙고 효과음, 이름 「젤리 미니게임」으로 변경',
+    ],
+  },
   {
     version: '1.3',
     items: [
