@@ -746,3 +746,6 @@ input.switch:checked { background: #ff6fa5; }
 #room.solo .settings-body .range-row:has(#setSpectate),
 #room.solo .settings-body .range-row:has(#setRequests),
 #room.solo .sb-summary { display: none !important; }
+/* 팝업 안 버튼을 누르거나 올릴 때 통통 튀는 움직임 때문에 생기던 스크롤 제거 */
+.sheet-body { padding: 6px 6px; margin-left: -6px; margin-right: -6px; overflow-x: hidden; }
+#sheetBody:has(.solo-sheet) { overflow: visible; max-height: none; }
