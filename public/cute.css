@@ -170,3 +170,31 @@ label { color: var(--ink); font-size: 1rem; }
 #wordGrid input:focus { transform: scale(1.08); border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 /* 내 차례 배너는 기울지 않게 살짝 통통 */
 @keyframes turnWiggle { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
+
+/* ---------- 흰 배경 + 모노톤 버튼 ---------- */
+:root { --bg: #ffffff; --ink: #2b2b2b; --line: #2b2b2b; --muted: #8a8a8a; --accent-soft: #eeeeee; }
+body { background: #ffffff; }
+button, button.ghost, button.small, #findBtn, .menu-btn, #settingsBtn, #patchBtn { background: #ffffff; color: var(--ink); text-shadow: none; }
+button.primary { background: var(--ink); color: #ffffff; text-shadow: none; }
+.menu-btn::after { color: var(--ink); }
+.room-item, .room-item:nth-child(n) { background: #ffffff; }
+input, textarea { background: #ffffff; }
+input:focus, textarea:focus { box-shadow: 0 0 0 4px #ececec; }
+.online .dot { box-shadow: 0 0 0 3px #e3e3e3; }
+.code { color: var(--ink); -webkit-text-stroke: 0; }
+.status.my-turn { background: var(--ink); color: #fff; }
+/* 보드 칸: 흰 젤리, 표시/빙고 색만 유지 */
+.cell, .cell:nth-child(3n+2), .cell:nth-child(3n) { background: #ffffff; box-shadow: inset 0 -5px 0 rgba(0,0,0,.06), 0 3px 0 var(--ink); }
+.cell::before { background: rgba(0,0,0,.06); }
+.cell.marked::before, .cell.bingo::before { background: rgba(255,255,255,.85); }
+#wordGrid input { border-color: #c9c9c9; background: #ffffff; }
+#wordGrid input::placeholder { color: #bdbdbd; }
+#wordGrid input:not(:placeholder-shown) { background: #ffffff; box-shadow: inset 0 -4px 0 rgba(0,0,0,.06), 0 3px 0 var(--ink); }
+#wordGrid input:focus { border-color: var(--ink); box-shadow: 0 0 0 4px #ececec; }
+.cell.empty { background: #ffffff !important; border-color: #c9c9c9; color: var(--muted); }
+:root { --text: #2b2b2b; }
+body { color: var(--text); }
+button.primary { background: #4a4a4a; border-color: #111; box-shadow: 0 4px 0 #111; }
+button.primary:hover { box-shadow: 0 6px 0 #111; }
+button.primary:active { box-shadow: 0 1px 0 #111; }
+.status.my-turn { background: #4a4a4a; border-color: #111 !important; box-shadow: 0 5px 0 #111 !important; }
