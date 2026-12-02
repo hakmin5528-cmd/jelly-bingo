@@ -548,3 +548,8 @@ input.switch:checked { background: #ff6fa5; }
 /* 알림 창은 하단 탭보다 위에 */
 #toast { z-index: 70; }
 @media (max-width: 760px) { #toast { bottom: calc(76px + env(safe-area-inset-bottom)) !important; } }
+/* 하단 탭: 고른 탭은 검정 배경 + 흰 글자 */
+@media (max-width: 760px) {
+  .room-tabs button.on { background: #2b2b2b; border-color: #2b2b2b; color: #fff; }
+  .room-tabs button.on .unread { box-shadow: 0 0 0 2px #2b2b2b; }
+}

@@ -213,6 +213,7 @@ $('settingsBtn').onclick = () => {
   const wrap = document.createElement('div');
   const items = [
     ['effects', '터치·빙고 연출', '터치 반짝이, 빙고 색종이 등'],
+    ['sound', '효과음', '빙고했을 때 띠링 소리'],
     ['vibrate', '진동', '빙고했을 때 짧은 진동 (지원 기기만)'],
   ];
   for (const [key, label, desc] of items) {
@@ -831,7 +832,7 @@ socket.on('disconnect', (reason) => {
 // ---------- 귀여운 연출 ----------
 // 환경 설정 (기기에 저장)
 const SETTINGS_KEY = 'bingoSettings';
-const settings = { effects: true, vibrate: true };
+const settings = { effects: true, vibrate: true, sound: true };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch {}
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
 // 연출을 끈 경우 또는 기기의 '동작 줄이기' 설정이 켜진 경우 연출 생략
@@ -844,6 +845,39 @@ const FX_COLORS = ['#ff8fab', '#ffc94d', '#7bdff2', '#9be7b4', '#c3a6ff', '#ffa6
 const FX_SHAPES = ['★', '♥', '●', '✦'];
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const buzz = (p) => { if (!settings.vibrate) return; try { navigator.vibrate?.(p); } catch {} };
+
+// 효과음: 파일 없이 브라우저에서 직접 만든 짧은 소리 (첫 터치 뒤부터 재생 가능)
+let audioCtx = null;
+function audio() {
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } }
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+document.addEventListener('pointerdown', () => { if (settings.sound) audio(); }, { once: true, capture: true });
+// notes: [주파수(Hz), 시작(초), 길이(초), 크기]
+function tones(notes, type = 'triangle') {
+  if (!settings.sound) return;
+  const ctx = audio();
+  if (!ctx) return;
+  const t0 = ctx.currentTime + 0.02;
+  for (const [f, at, len, vol = 0.18] of notes) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0 + at);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+    o.connect(g).connect(ctx.destination);
+    o.start(t0 + at); o.stop(t0 + at + len + 0.05);
+  }
+}
+const sfx = {
+  // 내 줄 빙고: 통통 튀는 띠링 (줄이 많아질수록 한 음 높게)
+  line: (n = 1) => { const k = Math.pow(2, Math.min(n - 1, 4) / 12 * 2); tones([[784 * k, 0, 0.16], [1175 * k, 0.09, 0.28], [1568 * k, 0.18, 0.35, 0.12]]); },
+  // 내가 순위 확정: 짧은 팡파르
+  win: () => tones([[523, 0, 0.18], [659, 0.12, 0.18], [784, 0.24, 0.18], [1047, 0.36, 0.5, 0.2], [1319, 0.36, 0.5, 0.1]]),
+  // 다른 사람 빙고: 작은 딩
+  other: () => tones([[988, 0, 0.22, 0.08]], 'sine'),
+};
 
 function addFx(el, ms) {
   fxLayer.appendChild(el);
@@ -956,9 +990,10 @@ function diffForFx(s) {
     const isLast = s.state === 'ended' && p.lines < s.linesToWin;
     if (p.id === socket.id) {
       if (isLast) banner('아쉬워요! 다음엔 꼭 💪', 'sad');
-      else setTimeout(() => celebrate(`${p.rank}등 축하해요! 🎉`), 350);
+      else { setTimeout(() => celebrate(`${p.rank}등 축하해요! 🎉`), 350); sfx.win(); }
     } else if (!isLast) {
       banner(`${p.name}님 ${p.rank}등 빙고! 🎉`, 'other');
+      sfx.other();
     }
   }
   if (res.newLines.length) {
@@ -966,6 +1001,7 @@ function diffForFx(s) {
     if (me && me.lines < s.linesToWin) {
       banner(`${me.lines}줄 빙고! ✨`);
       buzz(30);
+      sfx.line(me.lines);
     }
   }
   return res;
