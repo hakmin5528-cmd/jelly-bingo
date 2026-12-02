@@ -687,3 +687,29 @@ input.switch:checked { background: #ff6fa5; }
   #home .hero h1 { font-size: 1.8rem; }
   #home .online { margin-bottom: 0; }
 }
+/* QA 2차: PC·태블릿에서도 방 설정은 위에 뜨는 창으로 (보드를 밀어내지 않게) */
+@media (min-width: 761px) {
+  #room .settings-box[open] { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw); max-height: 90dvh; overflow-y: auto; z-index: 60; margin: 0; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35) !important; }
+}
+/* 가로 휴대폰: 더 촘촘하게 */
+@media (max-height: 500px) {
+  #room .sb-summary { display: none; }
+  #room #topicBanner { font-size: .74rem; }
+  #room #topicBanner .tb-k, #room #topicBanner .wide-only { display: none !important; }
+  #room #topicBanner .tb-ks { display: inline !important; }
+  #room .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #room .status br { display: none; }
+  .players-pane { flex: none; max-height: 30%; }
+  .players-pane .players li { padding-top: 3px; padding-bottom: 3px; }
+  .chat-pane .pane-head { margin-bottom: 2px; }
+  #reactBar { gap: 5px; }
+  #reactBar button { max-height: 44px; aspect-ratio: auto; height: 44px; }
+  .emoji-note { display: none; }
+  .emoji-tray { padding-top: 5px; }
+  #endControls button { padding: 6px 14px; }
+}
+@media (max-height: 500px) {
+  .stage { min-height: 60px; }
+  #room.in-lobby .bulk { display: none; }
+  #room .settings-box:not([open]) { padding: 2px 14px; }
+}
