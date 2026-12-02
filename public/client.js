@@ -527,6 +527,8 @@ function setTab(tab) {
   if (tab === 'chat' && roomTab !== 'chat') $('room').querySelector('.layout').style.setProperty('--chat-h', `${$('chatBox').getBoundingClientRect().height}px`);
   roomTab = tab;
   if (tab === 'players' || tab === 'chat') placePlayersPane();
+  if (tab === 'players') { newSpecSeen = new Set(newSpecIds); newSpecIds.clear(); updateSpecBadge(); render(); }
+  else if (newSpecSeen.size) { newSpecSeen.clear(); if (state) render(); }
   const room = $('room');
   room.classList.toggle('tab-players', tab === 'players');
   room.classList.toggle('tab-chat', tab === 'chat');
@@ -808,6 +810,7 @@ socket.on('state', (s) => {
   resultDeadline = s.resultMsLeft != null ? Date.now() + s.resultMsLeft : null;
   offline = false;
   pendingFx = diffForFx(s);
+  noticeSpectators(s);
   const backToLobby = state && state.state !== 'lobby' && s.state === 'lobby';
   state = s;
   if (backToLobby && roomTab !== 'game') setTab('game');
@@ -918,6 +921,41 @@ function burst(x, y, n = 7) {
     s.style.fontSize = 10 + Math.random() * 8 + 'px';
     addFx(s, 700);
   }
+}
+
+// ---------- 관전 알림: 잠깐 뜨는 알림 + 플레이어 탭 숫자 ----------
+let knownSpecs = null, knownSpecRoom = '';
+const newSpecIds = new Set(); // 플레이어 탭에서 아직 확인하지 않은 새 관전자
+let newSpecSeen = new Set(); // 지금 플레이어 탭에서 NEW로 강조할 관전자
+function noticeSpectators(s) {
+  const ids = new Map(s.spectators.map((x) => [x.id, x.name]));
+  if (knownSpecs && knownSpecRoom === s.code) {
+    for (const [id, name] of ids) {
+      if (knownSpecs.has(id) || id === socket.id) continue;
+      specToast(name);
+      if (roomTab === 'players') newSpecSeen.add(id); else newSpecIds.add(id);
+    }
+    for (const id of [...newSpecIds]) if (!ids.has(id)) newSpecIds.delete(id);
+  } else { newSpecIds.clear(); newSpecSeen.clear(); }
+  knownSpecs = new Set(ids.keys()); knownSpecRoom = s.code;
+  updateSpecBadge();
+}
+function updateSpecBadge() {
+  const btn = document.querySelector('#roomTabs [data-tab=players]');
+  let dot = btn.querySelector('.unread');
+  if (!newSpecIds.size) { dot?.remove(); return; }
+  if (!dot) { dot = document.createElement('span'); dot.className = 'unread'; btn.appendChild(dot); }
+  dot.textContent = newSpecIds.size;
+}
+function specToast(name) {
+  const t = document.createElement('div');
+  t.className = 'spec-toast';
+  const nm = document.createElement('b');
+  nm.textContent = name;
+  t.append(nm, '님이 관전을 시작했어요');
+  $('specToasts').appendChild(t);
+  setTimeout(() => t.classList.add('out'), 2200);
+  setTimeout(() => t.remove(), 2600);
 }
 
 // 한 줄 안내: 칸 안에 다 들어가도록 글자 크기를 줄임
@@ -1315,10 +1353,11 @@ function render() {
 
   for (const sp of state.spectators) {
     const li = document.createElement('li');
-    li.className = 'spectator' + (sp.id === socket.id ? ' me' : '');
+    li.className = 'spectator' + (sp.id === socket.id ? ' me' : '') + (newSpecSeen.has(sp.id) ? ' new' : '');
     const name = document.createElement('span');
     name.className = 'pname';
     name.textContent = sp.name;
+    if (newSpecSeen.has(sp.id)) { const nw = document.createElement('span'); nw.className = 'new-tag'; nw.textContent = 'NEW'; name.append(' ', nw); }
     const info = document.createElement('span');
     info.innerHTML = '<span class="badge">관전</span>';
     if (isHost) info.appendChild(kickBtn(sp.id, sp.name));

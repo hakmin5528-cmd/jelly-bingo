@@ -714,3 +714,14 @@ input.switch:checked { background: #ff6fa5; }
   #room .settings-box:not([open]) { padding: 2px 14px; }
 }
 #room .status.one-line { white-space: nowrap; overflow: hidden; text-overflow: clip; padding-left: 10px; padding-right: 10px; }
+/* 관전 알림: 연한 레몬 배경 + 검정 테두리, 닉네임만 분홍 */
+.spec-toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 80; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: max-content; max-width: 92vw; }
+.spec-toast { background: var(--spec-bg, #fff6cc); color: #2b2b2b; border: 2px solid var(--spec-line, #2b2b2b); border-radius: 999px; padding: 8px 16px; font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92vw; box-shadow: 0 6px 18px rgba(0,0,0,.15); animation: specIn .28s cubic-bezier(.3,1.5,.5,1); transition: opacity .35s, transform .35s; }
+.spec-toast b { color: var(--spec-name, #e04b86); font-weight: normal; }
+.spec-toast.out { opacity: 0; transform: translateY(8px); }
+@keyframes specIn { from { opacity: 0; transform: translateY(14px) scale(.9); } to { opacity: 1; transform: none; } }
+@media (min-width: 761px), (max-height: 500px) { .spec-toasts { bottom: 28px; } }
+/* 플레이어 목록: 새 관전자 강조 */
+.players li.new { background: #fff0f5; border-radius: 14px; }
+.new-tag { color: #e04b86; font-size: .72rem; margin-left: 2px; }
+@media (min-width: 761px), (max-height: 500px) { .room-tabs .unread { display: none; } }
