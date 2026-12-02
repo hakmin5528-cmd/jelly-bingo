@@ -555,25 +555,6 @@ input.switch:checked { background: #ff6fa5; }
 /* 이모티콘 버튼: 분홍 배경 + 흰 글자로 다른 버튼과 구분, 열려 있으면 검정 */
 .emoji-toggle { background: #ff6fa5 !important; border-color: #ff6fa5 !important; color: #fff !important; }
 .emoji-toggle.on { background: #2b2b2b !important; border-color: #2b2b2b !important; color: #fff !important; }
-/* 플레이어·채팅: 게임 화면을 덮지 않는 미니 창 (보드는 위에서 작아져 계속 보임) */
-@media (max-width: 760px) {
-  #room.tab-chat .chat-pane {
-    position: relative; inset: auto; z-index: 20; margin-top: 8px;
-    border: 2px solid #2b2b2b; border-radius: 24px; box-shadow: 0 -4px 16px rgba(0,0,0,.08);
-    animation: miniUp .22s cubic-bezier(.3,1.4,.5,1);
-  }
-  #room.tab-chat .chat-pane { flex: 0 0 56%; padding: 10px 14px 6px; }
-  #room.tab-chat .stage { min-height: 90px; }
-  /* 작게 보이는 동안은 보드 아래 버튼·지난 판 단어 숨김 */
-  #room.tab-chat .board-wrap > :not(.stage):not(#wordEditor),
-  #room.tab-chat #wordEditor > :not(.stage) { display: none !important; }
-  #room.tab-chat .pane-head { margin-bottom: 4px; }
-  #room.tab-chat .chat-pane .chat-log { gap: 6px; }
-}
-@media (max-width: 760px) and (max-height: 640px) {
-  #room.tab-chat .chat-pane { flex-basis: 60%; }
-}
-@keyframes miniUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 /* 플레이어 탭: 게임 화면은 그대로, 보드 위를 어둡게 하고 가운데에 작은 창 */
 @media (max-width: 760px) {
   .board-wrap { position: relative; }
@@ -592,3 +573,27 @@ input.switch:checked { background: #ff6fa5; }
 }
 @keyframes dimIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes popIn { from { transform: translateY(-50%) scale(.85); opacity: 0; } to { transform: translateY(-50%) scale(1); opacity: 1; } }
+
+/* 딤 레이어: 플레이어 탭은 보드 영역만, 채팅 탭은 보드+채팅 자리 전체. 누르면 닫힘 */
+.dim-layer { display: none; }
+@media (max-width: 760px) {
+  #room.tab-players .dim-layer, #room.tab-chat .dim-layer {
+    display: block; position: absolute; z-index: 15; left: -4px; right: -4px; border-radius: 26px;
+    background: rgba(30,30,30,.45); animation: dimIn .18s ease; cursor: pointer;
+  }
+  #room.tab-players .dim-layer { top: calc(var(--bw-top, 0px) - 4px); height: calc(var(--bw-h, 300px) + 8px); }
+  #room.tab-chat .dim-layer { top: calc(var(--bw-top, 0px) - 4px); bottom: 0; }
+  /* 채팅 탭: 게임 화면 크기는 그대로(채팅 자리만큼 비워 둠), 가운데에 채팅 창 */
+  #room.tab-chat .layout { padding-bottom: var(--chat-h, 0px); }
+  #room.tab-chat .chat-pane {
+    position: absolute; inset: auto; z-index: 20; left: 5%; right: 5%;
+    top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .42); bottom: 8px;
+    border: 2px solid #2b2b2b; border-radius: 24px; padding: 10px 14px 8px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: popInB .2s cubic-bezier(.3,1.5,.5,1);
+  }
+}
+@keyframes popInB { from { transform: scale(.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (max-width: 760px) {
+  /* 이모티콘 칸을 열면 채팅 창을 조금 더 위로 */
+  #room.tab-chat .chat-pane:has(.emoji-tray:not(.hidden)) { top: calc(var(--bw-top, 0px) + var(--bw-h, 300px) * .22); }
+}

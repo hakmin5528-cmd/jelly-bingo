@@ -519,10 +519,14 @@ function placePlayersPane() {
   lay.style.setProperty('--bw-top', `${a.top - b.top}px`);
   lay.style.setProperty('--bw-h', `${a.height}px`);
 }
-window.addEventListener('resize', () => { if (roomTab === 'players') placePlayersPane(); });
+window.addEventListener('resize', () => { if (roomTab !== 'game') placePlayersPane(); });
+// 창 밖(어둡게 된 곳)을 누르면 닫힘
+$('dimLayer').onclick = () => setTab('game');
 function setTab(tab) {
+  // 채팅 창을 띄워도 게임 화면 크기가 그대로이도록 채팅 자리 높이를 기억
+  if (tab === 'chat' && roomTab !== 'chat') $('room').querySelector('.layout').style.setProperty('--chat-h', `${$('chatBox').getBoundingClientRect().height}px`);
   roomTab = tab;
-  if (tab === 'players') placePlayersPane();
+  if (tab === 'players' || tab === 'chat') placePlayersPane();
   const room = $('room');
   room.classList.toggle('tab-players', tab === 'players');
   room.classList.toggle('tab-chat', tab === 'chat');
