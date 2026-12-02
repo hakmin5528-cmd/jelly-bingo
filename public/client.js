@@ -30,10 +30,15 @@ const getName = () => {
 };
 // ---------- 팝업 (비밀번호 입력 / 방 만들기) ----------
 let modalOk = null;
-function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, turn = null, onOk }) {
-  // turn: 방 만들기에서 차례 시간 입력칸 표시 (값 = 초기값)
-  $('modalTurnRow').classList.toggle('hidden', turn === null);
-  if (turn !== null) $('modalTurn').value = turn;
+function openModal({ title, desc = '', okText = '확인', placeholder = '', error = '', value = '', plain = false, maxLength = 20, create = null, onOk }) {
+  // create: 방 만들기에서 보드 크기·승리 줄 수·차례 시간 입력칸 표시 (값 = 초기값)
+  $('modalCreateRows').classList.toggle('hidden', create === null);
+  if (create) {
+    $('modalSize').value = create.size;
+    $('modalWin').value = create.win;
+    $('modalTurn').value = create.turn;
+    syncCreateHints();
+  }
   $('modalTitle').textContent = title;
   $('modalDesc').textContent = desc;
   $('modalOk').textContent = okText;
@@ -63,11 +68,23 @@ $('modalForm').onsubmit = (e) => {
   fn?.(v);
 };
 
-// 방 만들기: 비밀번호는 선택
+// 방 만들기: 비밀번호(선택) + 보드 크기 + 승리 줄 수 + 차례 시간
 const TURN_MIN = 5, TURN_MAX = 30, TURN_DEFAULT = 10;
-const validTurn = (v) => { const n = Number(v); return Number.isInteger(n) && n >= TURN_MIN && n <= TURN_MAX ? n : null; };
+const SIZE_MIN = 3, SIZE_MAX = 7, SIZE_DEFAULT = 5, WIN_DEFAULT = 3;
+const maxLines = (n) => 2 * n + 2; // 가로 n + 세로 n + 대각선 2
+const intIn = (v, min, max) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
+const validTurn = (v) => intIn(v, TURN_MIN, TURN_MAX);
 
-function openCreateModal({ password = '', turn = TURN_DEFAULT, error = '' } = {}) {
+// 보드 크기에 따라 승리 줄 수의 최대값 안내
+function syncCreateHints() {
+  const n = intIn($('modalSize').value, SIZE_MIN, SIZE_MAX);
+  $('modalSizeEcho').textContent = n ?? '?';
+  $('modalWinHint').textContent = n ? `(1~${maxLines(n)})` : '';
+  if (n) $('modalWin').max = maxLines(n);
+}
+$('modalSize').addEventListener('input', syncCreateHints);
+
+function openCreateModal({ password = '', create = { size: SIZE_DEFAULT, win: WIN_DEFAULT, turn: TURN_DEFAULT }, error = '' } = {}) {
   const name = getName();
   if (!name) return;
   openModal({
@@ -77,15 +94,18 @@ function openCreateModal({ password = '', turn = TURN_DEFAULT, error = '' } = {}
     okText: '만들기',
     value: password,
     error,
-    turn,
+    create,
     onOk: (pw) => {
-      const raw = $('modalTurn').value;
-      const t = validTurn(raw);
-      if (t === null) {
-        // 범위를 벗어나면 다시 열어서 안내 (입력한 비밀번호는 유지)
-        return openCreateModal({ password: pw, turn: raw, error: `차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.` });
-      }
-      socket.emit('createRoom', { name, password: pw, turnSeconds: t });
+      const raw = { size: $('modalSize').value, win: $('modalWin').value, turn: $('modalTurn').value };
+      const size = intIn(raw.size, SIZE_MIN, SIZE_MAX);
+      const win = size && intIn(raw.win, 1, maxLines(size));
+      const t = validTurn(raw.turn);
+      // 범위를 벗어나면 다시 열어서 안내 (입력한 값은 유지)
+      const err = !size ? `보드 크기는 ${SIZE_MIN}~${SIZE_MAX} 사이로 입력하세요.`
+        : !win ? `${size}×${size} 보드는 1~${maxLines(size)}줄 빙고까지 정할 수 있어요.`
+        : t === null ? `차례 시간은 ${TURN_MIN}~${TURN_MAX}초 사이로 입력하세요.` : '';
+      if (err) return openCreateModal({ password: pw, create: raw, error: err });
+      socket.emit('createRoom', { name, password: pw, turnSeconds: t, size, winLines: win });
     },
   });
 }
@@ -96,7 +116,8 @@ function tryJoin(target, password) {
   const name = getName();
   if (!name) return;
   socket.emit('joinRoom', { ...target, name, password }, (res) => {
-    if (res?.ok || !res?.needPassword) return;
+    if (res?.ok) { if (target.spectate) clearSession(); return; }
+    if (!res?.needPassword) return;
     openModal({
       title: '🔒 비밀번호 입력',
       desc: '비밀번호가 걸린 방입니다.',
@@ -217,19 +238,45 @@ $('findBtn').onclick = openBrowse;
 $('browseBackBtn').onclick = () => { view = 'home'; render(); };
 $('emptyCreateBtn').onclick = () => { view = 'home'; render(); $('createBtn').click(); };
 
+const lobbyMsgs = [];
+function renderLobbyChat() {
+  const list = $('lobbyChatList');
+  list.innerHTML = '';
+  for (const m of lobbyMsgs) {
+    const d = document.createElement('div');
+    const n = document.createElement('b');
+    n.textContent = m.name;
+    d.append(n, ` ${m.text}`);
+    list.appendChild(d);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+socket.on('lobbyChatHistory', (msgs) => { lobbyMsgs.splice(0, lobbyMsgs.length, ...msgs); renderLobbyChat(); });
+socket.on('lobbyChat', (m) => { lobbyMsgs.push(m); if (lobbyMsgs.length > 50) lobbyMsgs.shift(); renderLobbyChat(); });
+$('lobbyChatForm').onsubmit = (e) => {
+  e.preventDefault();
+  const name = getName();
+  const text = $('lobbyChatInput').value.trim();
+  if (!name || !text) return;
+  socket.emit('lobbyChat', { name, text });
+  $('lobbyChatInput').value = '';
+};
+
 socket.on('rooms', (data) => {
   browseData = data;
   if (!state) render();
 });
 
-function joinFromList(r) {
-  if (!r.locked) return tryJoin({ roomId: r.id });
+// spectate: true 면 관전으로 입장
+function joinFromList(r, spectate = false) {
+  const target = { roomId: r.id, spectate };
+  if (!r.locked) return tryJoin(target);
   openModal({
     title: '🔒 비밀번호 입력',
     desc: `${r.hostName || '이름 없음'}님의 방은 비밀번호가 걸려 있습니다.`,
     placeholder: '비밀번호',
-    okText: '입장',
-    onOk: (pw) => tryJoin({ roomId: r.id }, pw),
+    okText: spectate ? '관전하기' : '입장',
+    onOk: (pw) => tryJoin(target, pw),
   });
 }
 
@@ -244,7 +291,7 @@ function renderBrowse() {
     const full = r.count >= r.max;
     const canJoin = r.state === 'lobby' && !full;
     const li = document.createElement('li');
-    li.className = 'room-item' + (canJoin ? '' : ' disabled');
+    li.className = 'room-item' + (canJoin ? '' : ' no-join');
 
     const main = document.createElement('div');
     main.className = 'room-main';
@@ -254,7 +301,7 @@ function renderBrowse() {
     const meta = document.createElement('div');
     meta.className = 'room-meta';
     // 방 코드는 목록에 표시하지 않음
-    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'}${r.locked ? ' · 비밀번호 필요' : ''}`;
+    meta.textContent = `${r.mode === 'word' ? `주제 · ${r.topic || '미정'}` : '숫자 빙고'} · ${r.size}×${r.size} · ${r.winLines}줄 승리${r.spectators ? ` · 👀 ${r.spectators}` : ''}`;
     main.append(title, meta);
 
     const side = document.createElement('div');
@@ -265,7 +312,12 @@ function renderBrowse() {
     const badge = document.createElement('span');
     badge.className = 'badge ' + (canJoin ? 'win' : '');
     badge.textContent = r.state === 'playing' ? '게임 중' : r.state === 'ended' ? '결과 확인 중' : full ? '가득 참' : '참여 가능';
-    side.append(count, badge);
+    // 게임 중인 방도 관전 가능
+    const watch = document.createElement('button');
+    watch.className = 'small watch-btn';
+    watch.textContent = '👀 관전';
+    watch.onclick = (e) => { e.stopPropagation(); joinFromList(r, true); };
+    side.append(count, badge, watch);
 
     li.append(main, side);
     if (canJoin) li.onclick = () => joinFromList(r);
@@ -286,6 +338,15 @@ $('shuffleBtn').onclick = () => socket.emit('shuffleBoard');
 $('startBtn').onclick = () => socket.emit('startGame');
 $('lobbyBtn').onclick = () => socket.emit('backToLobby');
 $('editWordsBtn').onclick = () => { wordEditing = true; wordGridBuilt = false; render(); };
+$('joinPlayBtn').onclick = () => socket.emit('joinAsPlayer', null, (res) => res?.ok ? toast('게임에 참가했어요!') : res?.error && toast(res.error));
+$('sizeBtn').onclick = () => {
+  const size = intIn($('sizeInput').value, SIZE_MIN, SIZE_MAX);
+  if (!size) return toast(`보드 크기는 ${SIZE_MIN}~${SIZE_MAX} 사이로 입력하세요.`);
+  const win = intIn($('winInput').value, 1, maxLines(size));
+  if (!win) return toast(`${size}×${size} 보드는 1~${maxLines(size)}줄 빙고까지 정할 수 있어요.`);
+  socket.emit('setSettings', { size, winLines: win }, (res) => res?.ok && toast(`${size}×${size}, ${win}줄 빙고 승리로 정했습니다.`));
+};
+$('sizeInput').addEventListener('input', () => { $('sizeEcho').textContent = $('sizeInput').value; });
 $('chatForm').onsubmit = (e) => {
   e.preventDefault();
   const t = $('chatInput').value.trim();
@@ -321,11 +382,19 @@ const isNumberMode = () => state?.mode === 'number';
 function wordInputs() {
   return [...$('wordGrid').querySelectorAll('input')];
 }
+const cellCount = () => (state?.size || 5) ** 2;
+// n×n 보드 격자 (작성 칸·게임 보드 공통)
+function applyGridSize(el) {
+  const n = state?.size || 5;
+  el.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+  el.dataset.size = n;
+}
 function buildWordGrid(words) {
   const grid = $('wordGrid');
   grid.innerHTML = '';
+  applyGridSize(grid);
   const num = isNumberMode();
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < cellCount(); i++) {
     const inp = document.createElement('input');
     inp.maxLength = num ? 3 : 20;
     if (num) inp.inputMode = 'numeric';
@@ -372,7 +441,46 @@ $('bulkBtn').onclick = () => {
   const inputs = wordInputs();
   inputs.forEach((inp, i) => { if (items[i] !== undefined) inp.value = items[i]; });
   markDuplicates();
-  toast(`${Math.min(items.length, 25)}개를 채웠습니다.${items.length > 25 ? ' (25개 초과분은 무시)' : ''}`);
+  const c = cellCount();
+  toast(`${Math.min(items.length, c)}개를 채웠습니다.${items.length > c ? ` (${c}개 초과분은 무시)` : ''}`);
+};
+// 빈 칸만 주어진 단어로 채움 (이미 쓴 단어와 겹치지 않게)
+function fillEmpty(words) {
+  const inputs = wordInputs();
+  const used = new Set(inputs.map((i) => norm(i.value)).filter(Boolean));
+  const pool = words.filter((w) => !used.has(norm(w)));
+  let filled = 0;
+  for (const inp of inputs) {
+    if (inp.value.trim() || !pool.length) continue;
+    const w = pool.shift();
+    used.add(norm(w));
+    inp.value = w;
+    filled++;
+  }
+  markDuplicates();
+  return filled;
+}
+const emptyCount = () => wordInputs().filter((i) => !i.value.trim()).length;
+$('aiFillBtn').onclick = () => {
+  if (!emptyCount()) return toast('빈 칸이 없어요.');
+  const btn = $('aiFillBtn');
+  btn.disabled = true;
+  btn.textContent = '🤖 추천 받는 중...';
+  socket.emit('aiSuggest', null, (res) => {
+    btn.disabled = false;
+    btn.textContent = '🤖 AI로 빈 칸 채우기';
+    if (!res?.ok) return toast(res?.error || 'AI 추천에 실패했어요.');
+    const n = fillEmpty(res.words);
+    toast(n ? `AI가 ${n}칸을 채웠어요. 마음에 안 들면 고쳐 쓰세요!` : '새로 넣을 단어가 없어요. 다시 눌러보세요.');
+  });
+};
+$('borrowBtn').onclick = () => {
+  if (!emptyCount()) return toast('빈 칸이 없어요.');
+  socket.emit('borrowWords', null, (res) => {
+    if (!res?.ok) return toast(res?.error || '가져올 단어가 없어요.');
+    const n = fillEmpty(res.words);
+    toast(n ? `다른 사람 단어로 ${n}칸을 채웠어요.` : '가져올 수 있는 새 단어가 없어요.');
+  });
 };
 $('submitWordsBtn').onclick = () => {
   // 서버 응답(ack)으로 성공 여부를 받아 편집 화면을 닫는다 (내용이 그대로여도 닫힘)
@@ -389,9 +497,10 @@ let editorKey = '';
 socket.on('state', (s) => {
   if (s.state !== 'lobby') { editing = null; wordEditing = false; }
   // 보드가 비어 있으면(아직 준비 전) 작성 화면 열기 — 숫자·주제 공통
-  if (s.state === 'lobby' && !s.me.board) wordEditing = true;
-  // 모드나 숫자 범위가 바뀌면 작성 칸을 새로 만듦
-  const key = `${s.mode}:${s.range.min}-${s.range.max}`;
+  if (s.state === 'lobby' && s.me && !s.me.board) wordEditing = true;
+  if (!s.me) wordEditing = false; // 관전자
+  // 모드·숫자 범위·보드 크기가 바뀌면 작성 칸을 새로 만듦
+  const key = `${s.mode}:${s.range.min}-${s.range.max}:${s.size}`;
   if (key !== editorKey) { editorKey = key; wordGridBuilt = false; }
   if (!wordEditing) wordGridBuilt = false;
   turnDeadline = s.turnMsLeft != null ? Date.now() + s.turnMsLeft : null;
@@ -410,7 +519,7 @@ const resetToHome = () => {
   render();
 };
 socket.on('session', saveSession);
-socket.on('left', resetToHome);
+socket.on('left', (msg) => { if (msg) toast(msg); resetToHome(); });
 socket.on('kicked', (msg) => { toast(msg); resetToHome(); });
 socket.on('errorMsg', toast);
 
@@ -629,19 +738,24 @@ socket.on('reaction', ({ id, from, name }) => {
 function render() {
   $('home').classList.toggle('hidden', !!state || view !== 'home');
   $('browse').classList.toggle('hidden', !!state || view !== 'browse');
+  $('lobbyChatBox').classList.toggle('hidden', !!state);
   $('room').classList.toggle('hidden', !state);
   $('reactBar').classList.toggle('hidden', !state);
   document.body.classList.toggle('has-react-bar', !!state);
   if (!state) return renderBrowse();
 
   const me = state.players.find((p) => p.id === socket.id);
+  const spectating = !!state.spectating;
+  const my = state.me || { board: null, marked: [], completed: [] }; // 관전자는 보드 없음
   const isHost = state.hostId === socket.id;
   const myTurn = state.turnPlayerId === socket.id;
   const inLobby = state.state === 'lobby';
   const wordMode = state.mode === 'word';
 
   $('roomCode').textContent = state.code;
-  $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명`;
+  $('memberCount').textContent = `👥 ${state.players.length}/${state.maxPlayers}명${state.spectators.length ? ` · 👀 ${state.spectators.length}` : ''}`;
+  $('specBar').classList.toggle('hidden', !spectating);
+  $('joinPlayBtn').classList.toggle('hidden', !(spectating && inLobby && state.players.length < state.maxPlayers));
   $('lockMark').classList.toggle('hidden', !state.hasPassword);
   if (isHost && document.activeElement !== $('pwSettingInput')) $('pwSettingInput').value = state.password || '';
 
@@ -651,6 +765,12 @@ function render() {
   $('topicRow').classList.toggle('hidden', !wordMode);
   $('rangeRow').classList.toggle('hidden', wordMode);
   if (document.activeElement !== $('topicInput')) $('topicInput').value = state.topic;
+  if (![$('sizeInput'), $('winInput')].includes(document.activeElement)) {
+    $('sizeInput').value = state.size;
+    $('sizeEcho').textContent = state.size;
+    $('winInput').value = state.linesToWin;
+    $('winInput').max = maxLines(state.size);
+  }
   if (![$('rangeMin'), $('rangeMax')].includes(document.activeElement)) {
     $('rangeMin').value = state.range.min;
     $('rangeMax').value = state.range.max;
@@ -663,7 +783,7 @@ function render() {
   banner.append(wordMode ? '주제: ' : '숫자 범위: ');
   const b = document.createElement('strong');
   b.textContent = wordMode ? state.topic || '(방장이 정하는 중)' : `${state.range.min} ~ ${state.range.max}`;
-  banner.append(b, `  ·  ⏱️ 차례 ${state.turnSeconds}초`);
+  banner.append(b, `  ·  ${state.size}×${state.size} · 🏆 ${state.linesToWin}줄  ·  ⏱️ ${state.turnSeconds}초`);
   if (document.activeElement !== $('turnSecInput')) $('turnSecInput').value = state.turnSeconds;
 
   // 상태 메시지
@@ -675,10 +795,12 @@ function render() {
     status.textContent = '⚠️ 연결이 끊겼습니다. 다시 연결하는 중...';
   } else if (inLobby) {
     const readyCnt = state.players.filter((p) => p.ready).length;
-    if (wordEditing) {
+    if (spectating) {
+      status.textContent = `대기실 — 준비 완료 ${readyCnt}/${state.players.length}명`;
+    } else if (wordEditing) {
       status.textContent = wordMode
-        ? '주제에 맞는 단어 25개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)'
-        : `${state.range.min}~${state.range.max} 사이 숫자 25개를 정하고 「작성 완료」를 누르세요.`;
+        ? `주제에 맞는 단어 ${cellCount()}개를 작성하세요. (띄어쓰기는 달라도 같은 답으로 인정됩니다)`
+        : `${state.range.min}~${state.range.max} 사이 숫자 ${cellCount()}개를 정하고 「작성 완료」를 누르세요.`;
     } else if (isHost) {
       status.textContent = state.players.length < 2
         ? '참가자를 기다리는 중 — 2명 이상이면 시작할 수 있습니다.'
@@ -691,7 +813,8 @@ function render() {
     const what = wordMode ? '단어' : '숫자';
     const update = () => {
       const left = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
-      if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
+      if (spectating) status.textContent = `👀 ${turnP?.name}님의 차례 (${left}초)`;
+      else if (me?.finished) status.textContent = `🎉 ${me.rank}등으로 빙고! 관전 중 — ${turnP?.name}님 차례 (${left}초)`;
       else status.textContent = myTurn ? `내 차례! ${what}를 선택하세요 (${left}초)` : `${turnP?.name}님의 차례 (${left}초)`;
     };
     update();
@@ -712,17 +835,21 @@ function render() {
   const showWordEditor = inLobby && wordEditing;
   $('wordEditor').classList.toggle('hidden', !showWordEditor);
   $('randomFillBtn').classList.toggle('hidden', wordMode);
+  $('aiFillBtn').classList.toggle('hidden', !wordMode);
+  $('aiFillBtn').title = state.aiEnabled ? '' : 'AI 추천이 아직 설정되지 않았어요';
+  $('borrowBtn').classList.toggle('hidden', !wordMode);
   $('bulkInput').placeholder = wordMode
-    ? '줄바꿈 또는 쉼표(,)로 구분해서 25개 입력\n예) 괴물, 살인의 추억, 기생충, ...'
-    : '쉼표(,)나 띄어쓰기로 구분해서 숫자 25개 입력\n예) 3, 17, 42, 8, ...';
-  if (showWordEditor && !wordGridBuilt) buildWordGrid(state.me.board);
+    ? `줄바꿈 또는 쉼표(,)로 구분해서 ${cellCount()}개 입력\n예) 괴물, 살인의 추억, 기생충, ...`
+    : `쉼표(,)나 띄어쓰기로 구분해서 숫자 ${cellCount()}개 입력\n예) 3, 17, 42, 8, ...`;
+  if (showWordEditor && !wordGridBuilt) buildWordGrid(my.board || my.draft);
 
   // 보드
   const board = $('board');
-  board.classList.toggle('hidden', showWordEditor || !state.me.board);
+  board.classList.toggle('hidden', showWordEditor || !my.board);
   board.classList.toggle('words', wordMode);
   board.innerHTML = '';
-  const bingoCells = new Set((state.me?.completed || []).flat());
+  applyGridSize(board);
+  const bingoCells = new Set((my.completed || []).flat());
   const fx = pendingFx || { newMarked: new Set(), newLines: [] };
   pendingFx = null;
   // 새로 완성된 줄: 칸별로 순서대로 점프
@@ -730,13 +857,13 @@ function render() {
   fx.newLines.forEach((line) => line.forEach((idx, k) => {
     if (!waveDelay.has(idx)) waveDelay.set(idx, 0.25 + k * 0.07);
   }));
-  const cells = state.me.board || [];
+  const cells = my.board || [];
   cells.forEach((value, idx) => {
     const el = document.createElement('div');
     el.className = 'cell';
     {
       el.textContent = value;
-      const marked = state.me.marked[idx];
+      const marked = my.marked[idx];
       if (bingoCells.has(idx)) el.classList.add('bingo');
       else if (marked) el.classList.add('marked');
       if (!noFx()) {
@@ -756,8 +883,8 @@ function render() {
   });
 
   // 컨트롤
-  $('lobbyControls').classList.toggle('hidden', !inLobby || showWordEditor);
-  $('shuffleBtn').classList.toggle('hidden', !state.me.board);
+  $('lobbyControls').classList.toggle('hidden', !inLobby || showWordEditor || spectating);
+  $('shuffleBtn').classList.toggle('hidden', !my.board);
   $('startBtn').classList.toggle('hidden', !isHost);
   $('startBtn').disabled = state.players.length < 2 || state.players.some((p) => !p.ready) || (wordMode && !state.topic);
   $('endControls').classList.toggle('hidden', state.state !== 'ended' || !isHost);
@@ -788,6 +915,18 @@ function render() {
         : `<span class="dots">${'●'.repeat(Math.min(p.lines, state.linesToWin))}${'○'.repeat(Math.max(0, state.linesToWin - p.lines))}</span>`;
     }
     info.innerHTML = html;
+    li.append(name, info);
+    list.appendChild(li);
+  }
+
+  for (const sp of state.spectators) {
+    const li = document.createElement('li');
+    li.className = 'spectator' + (sp.id === socket.id ? ' me' : '');
+    const name = document.createElement('span');
+    name.className = 'pname';
+    name.textContent = sp.name;
+    const info = document.createElement('span');
+    info.innerHTML = '<span class="badge">👀 관전</span>';
     li.append(name, info);
     list.appendChild(li);
   }

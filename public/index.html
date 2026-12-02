@@ -13,7 +13,7 @@
     <section id="home" class="screen">
       <div class="hero">
         <h1>젤리 빙고</h1>
-        <p class="sub">3줄을 먼저 완성하면 승리!<br />마지막 1명이 남을 때까지 진행됩니다.</p>
+        <p class="sub">정한 줄 수를 먼저 완성하면 승리!<br />마지막 1명이 남을 때까지 진행됩니다.</p>
         <div class="online"><span class="dot"></span><span id="onlineText">접속 중...</span></div>
       </div>
       <div class="card">
@@ -41,6 +41,16 @@
         열린 방이 없습니다.<br />
         <button id="emptyCreateBtn" class="primary">방 만들기</button>
       </div>
+    </section>
+
+    <!-- 방 밖 전체 채팅: 게임을 하지 않아도 닉네임만 있으면 대화 -->
+    <section id="lobbyChatBox" class="lobby-chat hidden">
+      <h3>💬 전체 채팅 <small class="muted">방 밖에 있는 사람들과 대화해요</small></h3>
+      <div id="lobbyChatList" class="lobby-chat-list"></div>
+      <form id="lobbyChatForm" class="row">
+        <input id="lobbyChatInput" maxlength="100" placeholder="메시지 입력" autocomplete="off" />
+        <button>전송</button>
+      </form>
     </section>
 
     <!-- 대기실 / 게임 -->
@@ -71,6 +81,15 @@
           <button id="rangeBtn">범위 저장</button>
         </div>
         <div class="row topic-row range-row">
+          <span class="range-label">보드</span>
+          <input id="sizeInput" type="number" inputmode="numeric" min="3" max="7" step="1" />
+          <span>×</span><span id="sizeEcho"></span>
+          <span class="range-label">· 승리</span>
+          <input id="winInput" type="number" inputmode="numeric" min="1" step="1" />
+          <span>줄</span>
+          <button id="sizeBtn">저장</button>
+        </div>
+        <div class="row topic-row range-row">
           <span class="range-label">차례 시간</span>
           <input id="turnSecInput" type="number" inputmode="numeric" min="5" max="30" step="1" />
           <span>초</span>
@@ -82,6 +101,10 @@
         </div>
       </div>
 
+      <div id="specBar" class="spec-bar hidden">
+        <span>👀 관전 중이에요. 채팅은 <b>(관전자)</b>로 표시돼요.</span>
+        <button id="joinPlayBtn" class="primary small">게임 참가하기</button>
+      </div>
       <div id="topicBanner" class="topic-banner hidden"></div>
       <div id="status" class="status"></div>
 
@@ -95,11 +118,13 @@
             <div id="wordGrid" class="board editor"></div>
             <div class="controls">
               <button id="randomFillBtn">🎲 빈 칸 랜덤 채우기</button>
+              <button id="aiFillBtn">🤖 AI로 빈 칸 채우기</button>
+              <button id="borrowBtn">👥 다른 사람 단어 가져오기</button>
               <button id="clearFillBtn" class="ghost">모두 지우기</button>
             </div>
             <details class="bulk">
               <summary>한 번에 입력하기</summary>
-              <textarea id="bulkInput" rows="5" placeholder="줄바꿈 또는 쉼표(,)로 구분해서 25개 입력&#10;예) 괴물, 살인의 추억, 기생충, ..."></textarea>
+              <textarea id="bulkInput" rows="5" placeholder=""></textarea>
               <button id="bulkBtn" class="small">칸에 채우기</button>
             </details>
             <div class="controls">
@@ -149,12 +174,24 @@
       <p id="modalDesc" class="muted"></p>
       <input id="modalInput" type="password" maxlength="20" autocomplete="off" />
       <label id="modalShowRow" class="check"><input id="modalShow" type="checkbox" /> 비밀번호 보기</label>
-      <!-- 방 만들기에서만 표시: 차례 시간 -->
-      <label id="modalTurnRow" class="turn-row hidden">
-        <span>차례 시간</span>
-        <input id="modalTurn" type="number" inputmode="numeric" min="5" max="30" step="1" value="10" />
-        <span>초 <small class="muted">(5~30초)</small></span>
-      </label>
+      <!-- 방 만들기에서만 표시: 보드 크기 · 승리 조건 · 차례 시간 -->
+      <div id="modalCreateRows" class="create-rows hidden">
+        <label class="turn-row">
+          <span>보드 크기</span>
+          <input id="modalSize" type="number" inputmode="numeric" min="3" max="7" step="1" value="5" />
+          <span>× <span id="modalSizeEcho">5</span> <small class="muted">(3~7)</small></span>
+        </label>
+        <label class="turn-row">
+          <span>승리 조건</span>
+          <input id="modalWin" type="number" inputmode="numeric" min="1" step="1" value="3" />
+          <span>줄 빙고 <small id="modalWinHint" class="muted">(1~12)</small></span>
+        </label>
+        <label class="turn-row">
+          <span>차례 시간</span>
+          <input id="modalTurn" type="number" inputmode="numeric" min="5" max="30" step="1" value="10" />
+          <span>초 <small class="muted">(5~30초)</small></span>
+        </label>
+      </div>
       <p id="modalError" class="modal-error"></p>
       <div class="row two">
         <button type="button" id="modalCancel">취소</button>
